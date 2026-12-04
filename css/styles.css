@@ -248,7 +248,11 @@ textarea.input { min-height: 80px; resize: vertical; }
 .sheet .m { stroke: var(--surface); }
 .m.p { fill: var(--accent); }
 .m.s { fill: var(--accent-2); }
-.bodymap.interactive .m { cursor: pointer; }
+.bodymap.interactive .m, .bodymap.pickable .m { cursor: pointer; }
+mark { background: rgba(255, 90, 54, .28); color: inherit; border-radius: 3px; padding: 0 1px; }
+.item .sec { color: var(--text-3); }
+.suggest { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--text-2); }
+.create-row { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-top: 1px solid var(--line); background: none; border-left: 0; border-right: 0; border-bottom: 0; width: 100%; text-align: left; color: var(--accent); font-weight: 600; }
 @media (hover: hover) { .bodymap.interactive .m:hover { fill: #5b6477; } .bodymap.interactive .m.p:hover { fill: var(--accent); } }
 .legend { display: flex; gap: 14px; justify-content: center; font-size: 12px; color: var(--text-2); }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }

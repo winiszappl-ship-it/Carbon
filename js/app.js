@@ -1,4 +1,4 @@
-import { MUSCLES, CATEGORIES, EXERCISES, DEFAULT_TEMPLATES, QUOTES } from './data.js';
+import { MUSCLES, MUSCLE_ALIASES, CATEGORIES, EXERCISES, DEFAULT_TEMPLATES, QUOTES } from './data.js';
 import { bodyMap } from './body.js';
 import { lineChart, barChart } from './charts.js';
 import { toolsHTML, bindTools } from './calc.js';
@@ -442,29 +442,106 @@ function tick() {
 }
 setInterval(tick, 250);
 
-/* ---------- wybór ćwiczenia ---------- */
+/* ---------- wyszukiwarka ćwiczeń (nazwa, partia mięśniowa, sprzęt) ---------- */
+const norm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ł/g, 'l');
+const tokens = q => norm(q).split(/[\s,]+/).filter(Boolean);
+const muscleText = m => norm(MUSCLES[m] + ' ' + (MUSCLE_ALIASES[m] || ''));
+
+/** Partie mięśniowe pasujące do wpisanego tekstu (np. „bic” → biceps). */
+function musclesForQuery(q) {
+  const t = tokens(q);
+  if (!t.length || t.join('').length < 3) return [];
+  return Object.keys(MUSCLES).filter(m => t.every(x => muscleText(m).includes(x)));
+}
+
+/** Filtruje i sortuje ćwiczenia: trafienia w nazwie > mięśnie główne > pomocnicze > sprzęt/kategoria. */
+function searchExercises({ q = '', cat = 'Wszystkie', muscle = null } = {}) {
+  const t = tokens(q);
+  return allExercises()
+    .filter(e => cat === 'Wszystkie' || e.cat === cat || (cat === 'Własne' && e.custom))
+    .filter(e => !muscle || e.p.includes(muscle) || e.s.includes(muscle))
+    .map(e => {
+      const name = norm(e.name), words = name.split(/\s+/);
+      const pTxt = e.p.map(muscleText).join(' '), sTxt = e.s.map(muscleText).join(' ');
+      const other = norm(`${e.eq} ${e.cat}`);
+      let score = 0;
+      for (const x of t) {
+        if (words.some(w => w.startsWith(x))) score += 5;
+        else if (name.includes(x)) score += 4;
+        else if (pTxt.includes(x)) score += 3;
+        else if (sTxt.includes(x)) score += 1;
+        else if (other.includes(x)) score += 1;
+        else return null;
+        if (other.includes(x)) score += 1; // premia za zgodną kategorię/sprzęt
+      }
+      if (muscle && e.p.includes(muscle)) score += 2;
+      return { e, score };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.score - a.score || a.e.name.localeCompare(b.e.name, 'pl'))
+    .map(r => r.e);
+}
+
+/** Podświetla w nazwie fragmenty pasujące do zapytania (bez względu na polskie znaki). */
+function highlight(text, q) {
+  const t = tokens(q);
+  if (!t.length) return esc(text);
+  const n = norm(text);
+  const marks = new Array(text.length).fill(false);
+  t.forEach(x => { let i = n.indexOf(x); while (i !== -1) { for (let k = i; k < i + x.length; k++) marks[k] = true; i = n.indexOf(x, i + 1); } });
+  let out = '', open = false;
+  [...text].forEach((ch, i) => {
+    if (marks[i] && !open) { out += '<mark>'; open = true; }
+    if (!marks[i] && open) { out += '</mark>'; open = false; }
+    out += esc(ch);
+  });
+  return out + (open ? '</mark>' : '');
+}
+
+/** Wiersz ćwiczenia na liście wyników. */
+function exerciseRow(e, q, attrs, trail) {
+  const sec = e.s.length ? ` <span class="sec">+ ${e.s.map(m => highlight(MUSCLES[m], q)).join(', ')}</span>` : '';
+  return `<button class="item" ${attrs}>
+    <div class="mini-map">${bodyMap(e.p, e.s)}</div>
+    <div class="grow"><div class="t">${highlight(e.name, q)}${e.custom ? ' <span class="badge">własne</span>' : ''}</div>
+    <div class="small muted">${e.p.map(m => highlight(MUSCLES[m], q)).join(', ')}${sec}</div>
+    <div class="tiny">${esc(e.eq)}</div></div>
+    <span class="chev">${trail}</span></button>`;
+}
+
+const muscleChips = (active, attr) => Object.entries(MUSCLES)
+  .map(([k, v]) => `<button class="chip${k === active ? ' on' : ''}" ${attr}="${k}">${v}</button>`).join('');
+
+/* ---------- wybór ćwiczenia do treningu ---------- */
 function pickExercise(onPick) {
-  let cat = 'Wszystkie', q = '';
+  let cat = 'Wszystkie', q = '', muscle = null;
   const list = () => {
-    const items = allExercises()
-      .filter(e => (cat === 'Wszystkie' || e.cat === cat || (cat === 'Własne' && e.custom)) && e.name.toLowerCase().includes(q.toLowerCase()))
-      .sort((a, b) => a.name.localeCompare(b.name, 'pl'));
-    return items.map(e => `<button class="item" data-pick="${e.id}"><div class="mini-map">${bodyMap(e.p, e.s)}</div>
-      <div class="grow"><div class="t">${esc(e.name)}</div><div class="small muted">${e.p.map(m => MUSCLES[m]).join(', ')}</div></div><span class="chev">${ICON.plus}</span></button>`).join('')
-      || '<div class="empty">Brak wyników</div>';
+    const items = searchExercises({ q, cat, muscle });
+    const create = `<button class="create-row" data-create>${ICON.plus} ${q.trim() ? `Utwórz własne ćwiczenie „${esc(q.trim())}”` : 'Utwórz własne ćwiczenie'}</button>`;
+    return (items.map(e => exerciseRow(e, q, `data-pick="${e.id}"`, ICON.plus)).join('')
+      || `<div class="empty"><div class="big">🔍</div>Nie znaleziono${q ? ` „${esc(q)}”` : ''}.</div>`) + create;
+  };
+  const refresh = () => {
+    $('[data-list]', sheet).innerHTML = list();
+    sheet.querySelectorAll('[data-cat]').forEach(b => b.classList.toggle('on', b.dataset.cat === cat));
+    sheet.querySelectorAll('[data-mus]').forEach(b => b.classList.toggle('on', b.dataset.mus === muscle));
   };
   const sheet = openSheet(`${sheetHead('Wybierz ćwiczenie')}
     <div class="stack">
-      <input class="input" type="search" placeholder="Szukaj…" data-q autocomplete="off">
+      <input class="input" type="search" placeholder="Nazwa lub mięsień, np. biceps, pośladki…" data-q autocomplete="off">
       <div class="chips">${['Wszystkie', ...CATEGORIES, 'Własne'].map(c => `<button class="chip${c === cat ? ' on' : ''}" data-cat="${c}">${c}</button>`).join('')}</div>
+      <div class="chips">${muscleChips(muscle, 'data-mus')}</div>
       <div class="card flat"><div class="list" data-list>${list()}</div></div>
     </div>`);
-  sheet.addEventListener('input', e => { if (e.target.matches('[data-q]')) { q = e.target.value; $('[data-list]', sheet).innerHTML = list(); } });
+  sheet.addEventListener('input', e => { if (e.target.matches('[data-q]')) { q = e.target.value; refresh(); } });
   sheet.addEventListener('click', e => {
     const c = e.target.closest('[data-cat]');
-    if (c) { cat = c.dataset.cat; sheet.querySelectorAll('[data-cat]').forEach(b => b.classList.toggle('on', b === c)); $('[data-list]', sheet).innerHTML = list(); }
+    if (c) { cat = c.dataset.cat; refresh(); }
+    const m = e.target.closest('[data-mus]');
+    if (m) { muscle = muscle === m.dataset.mus ? null : m.dataset.mus; refresh(); }
     const p = e.target.closest('[data-pick]');
     if (p) { closeSheet(); onPick(p.dataset.pick); }
+    if (e.target.closest('[data-create]')) customExerciseForm({ name: q.trim(), muscle, onSaved: onPick });
   });
 }
 
@@ -596,35 +673,39 @@ function workoutDetail(id) {
 /* =========================================================================
    BIBLIOTEKA ĆWICZEŃ
    ========================================================================= */
-function libraryItems() {
-  const q = ui.libQuery.toLowerCase();
-  return allExercises()
-    .filter(e => ui.libCat === 'Wszystkie' || e.cat === ui.libCat || (ui.libCat === 'Własne' && e.custom))
-    .filter(e => !ui.libMuscle || e.p.includes(ui.libMuscle) || e.s.includes(ui.libMuscle))
-    .filter(e => !q || e.name.toLowerCase().includes(q) || e.eq.toLowerCase().includes(q))
-    .sort((a, b) => {
-      if (ui.libMuscle) { const pa = a.p.includes(ui.libMuscle) ? 0 : 1, pb = b.p.includes(ui.libMuscle) ? 0 : 1; if (pa !== pb) return pa - pb; }
-      return a.name.localeCompare(b.name, 'pl');
-    });
-}
+const libraryItems = () => searchExercises({ q: ui.libQuery, cat: ui.libCat, muscle: ui.libMuscle });
+const countLabel = n => `${n} ${plural(n, 'ćwiczenie', 'ćwiczenia', 'ćwiczeń')}`;
+
 function libraryListHTML() {
   const items = libraryItems();
-  return items.map(e => `<button class="item" data-action="ex-info" data-id="${e.id}">
-      <div class="mini-map">${bodyMap(e.p, e.s)}</div>
-      <div class="grow"><div class="t">${esc(e.name)}</div>
-      <div class="small muted">${esc(e.eq)}${e.eq ? ' · ' : ''}${e.p.map(m => MUSCLES[m]).join(', ')}</div></div>
-      <span class="chev">${ICON.chev}</span></button>`).join('') || '<div class="empty"><div class="big">🔍</div>Brak ćwiczeń dla tych filtrów</div>';
+  const q = ui.libQuery;
+  const sugg = musclesForQuery(q).filter(m => m !== ui.libMuscle);
+  const suggest = sugg.length ? `<div class="suggest" style="padding:12px 16px 4px">Partie:${sugg.map(m =>
+    `<button class="chip" data-action="lib-muscle" data-m="${m}" data-clear="1">${MUSCLES[m]} →</button>`).join('')}</div>` : '';
+  if (!items.length) {
+    const own = ui.libCat === 'Własne' && !q && !ui.libMuscle;
+    return suggest + `<div class="empty"><div class="big">${own ? '✍️' : '🔍'}</div>
+      ${own ? 'Nie masz jeszcze własnych ćwiczeń.' : `Nie znaleziono${q ? ` „${esc(q)}”` : ''}.`}
+      <div style="margin-top:12px"><button class="btn sm primary" data-action="custom-new" data-name="${esc(q.trim())}">${ICON.plus} ${q.trim() ? `Utwórz „${esc(q.trim())}”` : 'Dodaj własne ćwiczenie'}</button></div></div>`;
+  }
+  return suggest + items.map(e => exerciseRow(e, q, `data-action="ex-info" data-id="${e.id}"`, ICON.chev)).join('');
+}
+function refreshLibraryList() {
+  $('#libMap').hidden = !!ui.libQuery.trim();
+  if ($('#libHint')) $('#libHint').hidden = !!ui.libQuery.trim();
+  $('#libList').innerHTML = libraryListHTML();
+  $('#libCount').textContent = countLabel(libraryItems().length);
 }
 function viewLibrary() {
   return `<div class="view">
-    <input class="input" type="search" placeholder="Szukaj ćwiczenia lub sprzętu…" data-bind="lib-q" value="${esc(ui.libQuery)}" autocomplete="off">
-    <div class="chips">${['Wszystkie', ...CATEGORIES, 'Własne'].map(c => `<button class="chip${c === ui.libCat ? ' on' : ''}" data-action="lib-cat" data-cat="${c}">${c}</button>`).join('')}</div>
+    <input class="input" type="search" placeholder="Szukaj po nazwie lub mięśniu, np. biceps, pośladki…" data-bind="lib-q" value="${esc(ui.libQuery)}" autocomplete="off" enterkeyhint="search">
+    <div class="chips">${['Wszystkie', ...CATEGORIES, 'Własne'].map(c => `<button class="chip${c === ui.libCat ? ' on' : ''}" data-action="lib-cat" data-cat="${c}">${c}${c === 'Własne' && S.custom.length ? ` (${S.custom.length})` : ''}</button>`).join('')}</div>
     <div class="card">
-      <div class="card-h"><h3>Mapa mięśni</h3>${ui.libMuscle ? `<button class="chip on" data-action="lib-muscle" data-m="">${MUSCLES[ui.libMuscle]} ✕</button>` : '<span class="tiny">Dotknij mięśnia, by filtrować</span>'}</div>
-      ${bodyMap([], [], { interactive: true, selected: ui.libMuscle })}
-      <div class="chips" style="margin-top:10px">${Object.entries(MUSCLES).map(([k, v]) => `<button class="chip${k === ui.libMuscle ? ' on' : ''}" data-action="lib-muscle" data-m="${k}">${v}</button>`).join('')}</div>
+      <div class="card-h"><h3>Partie mięśniowe</h3>${ui.libMuscle ? `<button class="chip on" data-action="lib-muscle" data-m="">${MUSCLES[ui.libMuscle]} ✕</button>` : `<span class="tiny" id="libHint"${ui.libQuery.trim() ? ' hidden' : ''}>Dotknij mięśnia na sylwetce</span>`}</div>
+      <div id="libMap"${ui.libQuery.trim() ? ' hidden' : ''}>${bodyMap([], [], { interactive: true, selected: ui.libMuscle })}</div>
+      <div class="chips" style="margin-top:10px">${muscleChips(ui.libMuscle, 'data-action="lib-muscle" data-m')}</div>
     </div>
-    <div class="row"><h3 class="grow" id="libCount">${libraryItems().length} ćwiczeń</h3><button class="btn sm" data-action="custom-new">${ICON.plus} Własne</button></div>
+    <div class="row"><h3 class="grow" id="libCount">${countLabel(libraryItems().length)}</h3><button class="btn sm primary" data-action="custom-new">${ICON.plus} Własne ćwiczenie</button></div>
     <div class="card flat"><div class="list" id="libList">${libraryListHTML()}</div></div>
   </div>`;
 }
@@ -639,7 +720,7 @@ function exerciseInfo(id) {
       <div class="card">${bodyMap(e.p, e.s)}
         <div class="legend" style="margin-top:8px"><span><i style="background:var(--accent)"></i>główne</span><span><i style="background:var(--accent-2)"></i>pomocnicze</span></div></div>
       <div class="row wrap">${e.p.map(m => `<span class="badge p">${MUSCLES[m]}</span>`).join('')}${e.s.map(m => `<span class="badge s">${MUSCLES[m]}</span>`).join('')}</div>
-      ${e.tips?.length ? `<div class="card"><h3 style="margin-bottom:6px">Technika</h3><ul style="margin:0;padding-left:18px" class="small">${e.tips.map(t => `<li style="margin:4px 0">${esc(t)}</li>`).join('')}</ul></div>` : ''}
+      ${e.tips?.length ? `<div class="card"><h3 style="margin-bottom:6px">${e.custom ? 'Opis i wskazówki' : 'Technika'}</h3><ul style="margin:0;padding-left:18px" class="small">${e.tips.map(t => `<li style="margin:4px 0">${esc(t)}</li>`).join('')}</ul></div>` : ''}
       ${rec ? `<div class="kv">
         ${isW ? `<div><div class="v">${fmt(rec.orm)} kg</div><div class="l">najlepszy szac. 1RM</div></div><div><div class="v">${fmt(rec.max)} kg</div><div class="l">maks. ciężar</div></div>`
           : `<div><div class="v">${rec.reps}${e.type === 't' ? ' s' : ''}</div><div class="l">rekord</div></div><div><div class="v">${rec.count}</div><div class="l">treningów</div></div>`}
@@ -647,42 +728,80 @@ function exerciseInfo(id) {
         <button class="btn block" data-action="show-progress" data-id="${e.id}">📈 Zobacz progres</button>` : ''}
       ${S.active ? `<button class="btn primary block" data-action="add-to-active" data-id="${e.id}">${ICON.plus} Dodaj do treningu</button>`
         : `<button class="btn primary block" data-action="start-with" data-id="${e.id}">Rozpocznij trening z tym ćwiczeniem</button>`}
-      ${e.custom ? `<button class="btn ghost danger block" data-action="custom-delete" data-id="${e.id}">Usuń własne ćwiczenie</button>` : ''}
+      ${e.custom
+        ? `<div class="row"><button class="btn grow" data-action="custom-edit" data-id="${e.id}">✏️ Edytuj</button>
+           <button class="btn ghost danger grow" data-action="custom-delete" data-id="${e.id}">Usuń</button></div>`
+        : `<button class="btn ghost block" data-action="custom-copy" data-id="${e.id}">Utwórz własną wersję tego ćwiczenia</button>`}
     </div>`);
 }
 
-function customExerciseForm() {
-  const p = new Set(), s = new Set();
-  const chips = (set, kind) => Object.entries(MUSCLES).map(([k, v]) => `<button type="button" class="chip${set.has(k) ? ' on' : ''}" data-${kind}="${k}">${v}</button>`).join('');
-  const sheet = openSheet(`${sheetHead('Własne ćwiczenie')}
+/**
+ * Formularz własnego ćwiczenia: tworzenie, edycja lub kopia ćwiczenia z biblioteki.
+ * opts: { edit: exercise, base: exercise, name, muscle, onSaved(id) }
+ */
+function customExerciseForm(opts = {}) {
+  const src = opts.edit || opts.base || {};
+  const p = new Set(src.p || (opts.muscle ? [opts.muscle] : [])), s = new Set(src.s || []);
+  const name = opts.edit ? src.name : opts.base ? `${src.name} (moje)` : opts.name || '';
+  const sel = (v, cur) => (v === cur ? ' selected' : '');
+  const sheet = openSheet(`${sheetHead(opts.edit ? 'Edytuj ćwiczenie' : 'Własne ćwiczenie')}
     <form class="stack" onsubmit="return false">
-      <label class="field">Nazwa<input class="input" name="name" required placeholder="np. Wiosłowanie na maszynie"></label>
+      <label class="field">Nazwa<input class="input" name="name" required maxlength="80" placeholder="np. Wiosłowanie na maszynie" value="${esc(name)}"></label>
       <div class="grid2">
-        <label class="field">Kategoria<select class="input" name="cat">${CATEGORIES.map(c => `<option>${c}</option>`).join('')}</select></label>
-        <label class="field">Typ<select class="input" name="type"><option value="w">Ciężar × powtórzenia</option><option value="bw">Masa ciała</option><option value="t">Na czas</option></select></label>
+        <label class="field">Kategoria<select class="input" name="cat">${CATEGORIES.map(c => `<option${sel(c, src.cat)}>${c}</option>`).join('')}</select></label>
+        <label class="field">Rodzaj<select class="input" name="type">
+          <option value="w"${sel('w', src.type)}>Ciężar × powtórzenia</option>
+          <option value="bw"${sel('bw', src.type)}>Masa ciała</option>
+          <option value="t"${sel('t', src.type)}>Na czas</option></select></label>
       </div>
-      <label class="field">Sprzęt<input class="input" name="eq" placeholder="np. Maszyna"></label>
-      <div class="field">Mięśnie główne<div class="chips wrap" data-group="p">${chips(p, 'p')}</div></div>
-      <div class="field">Mięśnie pomocnicze<div class="chips wrap" data-group="s">${chips(s, 's')}</div></div>
-      <div class="card" data-preview>${bodyMap([], [])}</div>
-      <button class="btn primary block" data-save>Zapisz ćwiczenie</button>
+      <label class="field">Sprzęt<input class="input" name="eq" maxlength="40" placeholder="np. Maszyna, Hantle, Gumy" value="${esc(src.eq || '')}" list="eqList"></label>
+      <datalist id="eqList">${[...new Set(allExercises().map(e => e.eq))].map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+      <div class="card">
+        <div class="card-h"><h3>Pracujące mięśnie</h3><span class="tiny">dotknij: główny → pomocniczy → brak</span></div>
+        <div data-preview>${bodyMap([...p], [...s], { pickable: true })}</div>
+        <div class="legend" style="margin-top:8px"><span><i style="background:var(--accent)"></i>główne</span><span><i style="background:var(--accent-2)"></i>pomocnicze</span></div>
+      </div>
+      <div class="field">Mięśnie główne<div class="chips wrap">${Object.entries(MUSCLES).map(([k, v]) => `<button type="button" class="chip${p.has(k) ? ' on' : ''}" data-p="${k}">${v}</button>`).join('')}</div></div>
+      <div class="field">Mięśnie pomocnicze<div class="chips wrap">${Object.entries(MUSCLES).map(([k, v]) => `<button type="button" class="chip${s.has(k) ? ' on' : ''}" data-s="${k}">${v}</button>`).join('')}</div></div>
+      <label class="field">Opis i wskazówki (każda w nowej linii)<textarea class="input" name="tips" placeholder="np. Łokcie blisko tułowia&#10;Pauza 1 s na dole">${esc((src.tips || []).join('\n'))}</textarea></label>
+      <button class="btn primary block" data-save>${opts.edit ? 'Zapisz zmiany' : 'Zapisz ćwiczenie'}</button>
     </form>`);
-  const upd = () => { $('[data-preview]', sheet).innerHTML = bodyMap([...p], [...s]); };
+  const sync = () => {
+    $('[data-preview]', sheet).innerHTML = bodyMap([...p], [...s], { pickable: true });
+    sheet.querySelectorAll('[data-p]').forEach(b => b.classList.toggle('on', p.has(b.dataset.p)));
+    sheet.querySelectorAll('[data-s]').forEach(b => b.classList.toggle('on', s.has(b.dataset.s)));
+  };
   sheet.addEventListener('click', ev => {
+    const onMap = ev.target.closest('.bodymap.pickable [data-muscle]');
+    if (onMap) {
+      const k = onMap.dataset.muscle;
+      if (p.has(k)) { p.delete(k); s.add(k); } else if (s.has(k)) s.delete(k); else p.add(k);
+      return sync();
+    }
     const a = ev.target.closest('[data-p],[data-s]');
     if (a) {
       const [set, other, key] = a.dataset.p ? [p, s, a.dataset.p] : [s, p, a.dataset.s];
       set.has(key) ? set.delete(key) : (set.add(key), other.delete(key));
-      sheet.querySelectorAll('[data-p]').forEach(b => b.classList.toggle('on', p.has(b.dataset.p)));
-      sheet.querySelectorAll('[data-s]').forEach(b => b.classList.toggle('on', s.has(b.dataset.s)));
-      upd();
+      return sync();
     }
     if (ev.target.closest('[data-save]')) {
       const f = Object.fromEntries(new FormData($('form', sheet)));
-      if (!f.name.trim()) return toast('Podaj nazwę ćwiczenia');
-      if (!p.size) return toast('Wybierz przynajmniej jeden mięsień główny');
-      S.custom.push({ id: 'c_' + uid(), name: f.name.trim(), cat: f.cat, eq: f.eq.trim() || 'Inne', type: f.type, p: [...p], s: [...s], tips: [], custom: true });
-      save(); closeSheet(); ui.libCat = 'Własne'; render(); toast('Dodano ćwiczenie ✔');
+      const nm = f.name.trim();
+      if (!nm) return toast('Podaj nazwę ćwiczenia');
+      if (!p.size) return toast('Zaznacz przynajmniej jeden mięsień główny');
+      const dup = allExercises().find(e => norm(e.name) === norm(nm) && e.id !== opts.edit?.id);
+      if (dup) return toast('Ćwiczenie o tej nazwie już istnieje');
+      const data = {
+        name: nm, cat: f.cat, eq: f.eq.trim() || 'Inne', type: f.type, p: [...p], s: [...s],
+        tips: f.tips.split('\n').map(x => x.trim()).filter(Boolean), custom: true,
+      };
+      let id;
+      if (opts.edit) { id = opts.edit.id; Object.assign(S.custom.find(c => c.id === id), data); }
+      else { id = 'c_' + uid(); S.custom.push({ id, ...data }); }
+      save(); closeSheet();
+      if (opts.onSaved) { opts.onSaved(id); toast(opts.edit ? 'Zapisano zmiany ✔' : 'Utworzono i dodano ✔'); return; }
+      if (!opts.edit) { ui.libCat = 'Własne'; ui.libQuery = ''; ui.libMuscle = null; }
+      render(); toast(opts.edit ? 'Zapisano zmiany ✔' : 'Dodano ćwiczenie ✔');
     }
   });
 }
@@ -916,8 +1035,10 @@ const actions = {
   // biblioteka
   'ex-info': el => exerciseInfo(el.dataset.id),
   'lib-cat': el => { ui.libCat = el.dataset.cat; render(); },
-  'lib-muscle': el => { ui.libMuscle = el.dataset.m || null; render(); },
-  'custom-new': () => customExerciseForm(),
+  'lib-muscle': el => { ui.libMuscle = el.dataset.m || null; if (el.dataset.clear) ui.libQuery = ''; render(); },
+  'custom-new': el => customExerciseForm({ name: el.dataset.name || '', muscle: ui.libMuscle }),
+  'custom-edit': el => customExerciseForm({ edit: exById(el.dataset.id) }),
+  'custom-copy': el => customExerciseForm({ base: exById(el.dataset.id) }),
   'custom-delete': el => { if (!confirm('Usunąć to ćwiczenie? Historia treningów zostanie.')) return; S.custom = S.custom.filter(c => c.id !== el.dataset.id); save(); closeSheet(); render(); },
 
   // kalkulatory
@@ -974,8 +1095,7 @@ document.addEventListener('input', e => {
     S.active.name = t.value; save();
   } else if (t.dataset.bind === 'lib-q') {
     ui.libQuery = t.value;
-    $('#libList').innerHTML = libraryListHTML();
-    $('#libCount').textContent = `${libraryItems().length} ćwiczeń`;
+    refreshLibraryList();
   } else if (t.dataset.set && t.type !== 'checkbox' && t.tagName === 'INPUT') {
     setSetting(t);
   }

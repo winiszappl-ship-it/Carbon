@@ -57,11 +57,11 @@ function figure(shapes, primary, secondary, label) {
 }
 
 /** Zwraca HTML z dwiema sylwetkami (przód i tył) z podświetlonymi mięśniami. */
-export function bodyMap(primary = [], secondary = [], { interactive = false, selected = null } = {}) {
+export function bodyMap(primary = [], secondary = [], { interactive = false, selected = null, pickable = false } = {}) {
   const sel = selected ? [selected] : [];
   const p = interactive ? sel : primary;
   const s = interactive ? [] : secondary;
-  return `<div class="bodymap${interactive ? ' interactive' : ''}">
+  return `<div class="bodymap${interactive ? ' interactive' : ''}${pickable ? ' pickable' : ''}">
     ${figure(FRONT, p, s, 'Przód')}
     ${figure(BACK, p, s, 'Tył')}
   </div>`;

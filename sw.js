@@ -1,5 +1,5 @@
 // Service worker: działanie offline + przypomnienia o treningu.
-const VERSION = 'carbon-v1';
+const VERSION = 'carbon-v2';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/styles.css',
   'js/app.js', 'js/data.js', 'js/body.js', 'js/charts.js', 'js/calc.js',

@@ -19,7 +19,27 @@ export const MUSCLES = {
   calves:     'Łydki',
 };
 
-export const CATEGORIES = ['Klatka', 'Plecy', 'Nogi', 'Barki', 'Ramiona', 'Brzuch'];
+// Dodatkowe słowa, po których można znaleźć daną partię (wyszukiwarka ignoruje polskie znaki).
+export const MUSCLE_ALIASES = {
+  chest:      'klatka piersiowa klata piersiowy piersi pec',
+  shoulders:  'barki bark ramie delty naramienny przedni boczny akton',
+  rear_delts: 'tylne barki tyl barku tylny akton naramienny',
+  traps:      'kaptury czworoboczny trapez kark',
+  biceps:     'biceps dwuglowy ramienia bica',
+  triceps:    'triceps trojglowy ramienia',
+  forearms:   'przedramiona przedramie chwyt nadgarstek',
+  abs:        'brzuch brzuszek prosty kaloryfer core',
+  obliques:   'skosne brzucha boczki talia core',
+  lats:       'najszerszy grzbietu plecy szerokosc pleców',
+  lower_back: 'prostowniki grzbietu ledzwia ledzwiowy dolny odcinek plecy',
+  glutes:     'posladki posladkowy pupa',
+  quads:      'czworoglowe uda przod uda nogi',
+  hamstrings: 'dwuglowe uda tyl uda nogi',
+  adductors:  'przywodziciele wewnetrzna strona uda nogi',
+  calves:     'lydki lydka brzuchaty nogi',
+};
+
+export const CATEGORIES =['Klatka', 'Plecy', 'Nogi', 'Barki', 'Ramiona', 'Brzuch'];
 
 // type: 'w' = ciężar × powtórzenia, 'bw' = masa ciała (+ opcjonalne obciążenie), 't' = czas (sekundy)
 const E = (id, name, cat, eq, p, s, tips, type = 'w') => ({ id, name, cat, eq, p, s, tips, type });

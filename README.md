@@ -27,6 +27,18 @@ Aplikacja webowa (PWA) do zapisywania treningów siłowych i śledzenia postęp�
 
 ## Uruchomienie
 
+### Najprościej: jeden plik
+
+Pobierz **`carbon.html`** (cała aplikacja w jednym pliku) i otwórz go w przeglądarce na telefonie lub komputerze. Serwer nie jest potrzebny. Dane zapisują się w przeglądarce, w której otwierasz plik.
+
+Ograniczenia wersji z pliku: nie da się jej zainstalować jak aplikacji, nie działa offline przez service worker i nie wysyła powiadomień. Przypomnienia działają przez eksport do kalendarza. Aby mieć wszystko, użyj wersji z serwera (poniżej).
+
+Po zmianach w kodzie plik budujesz od nowa poleceniem `node tools/build-single.mjs`.
+
+> `index.html` nie zadziała otwarty prosto z dysku, bo przeglądarki blokują ładowanie modułów JS z plików lokalnych. Do tego służy `carbon.html`.
+
+### Wersja z serwera (pełna)
+
 Wystarczy dowolny serwer plików statycznych:
 
 ```bash

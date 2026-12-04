@@ -1482,7 +1482,7 @@ const TRAP = { carbon: 'trap' };
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; // przewijanie przywraca sama aplikacja
 let exitArmed = null;
 function armTrap() {
-  if (history.state?.carbon !== 'trap') history.pushState(TRAP, '');
+  try { if (history.state?.carbon !== 'trap') history.pushState(TRAP, ''); } catch { /* np. plik otwarty z dysku */ }
 }
 function handleBack() {
   if (document.querySelector('.sheet:not(.closing)')) { closeSheet(); return true; }
@@ -1550,7 +1550,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   let start = params.get('tab');
   if (!start) { try { start = sessionStorage.getItem('carbon.tab'); } catch { /* brak */ } }
   if (start && TABS.includes(start) && start !== ROOT) { tab = start; tabStack.push(ROOT); }
-  history.replaceState({ carbon: 'base' }, '', location.pathname); // czysty adres (bez ?tab=)
+  try { history.replaceState({ carbon: 'base' }, '', location.protocol === 'file:' ? location.href.split('?')[0] : location.pathname); } catch { /* brak */ } // czysty adres (bez ?tab=)
 }
 render();
 syncWakeLock();

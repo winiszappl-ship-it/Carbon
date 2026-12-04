@@ -346,7 +346,26 @@ table.t th { color: var(--text-3); font-size: 12px; font-weight: 600; border-top
 .mrow { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 10px; align-items: center; }
 .mrow .sw { width: 12px; height: 12px; border-radius: 4px; }
 .mrow .sw.hatch { background: repeating-linear-gradient(45deg, #4a505c 0 2px, #5f6675 2px 4px); }
-.mbar { height: 6px; border-radius: 99px; background: var(--surface-3); margin-top: 6px; overflow: hidden; }
+.mbar { position: relative; height: 6px; border-radius: 99px; background: var(--surface-3); margin-top: 6px; }
 .mbar > i { display: block; height: 100%; border-radius: 99px; }
 .mscore { font-weight: 800; font-variant-numeric: tabular-nums; min-width: 28px; text-align: right; }
 .nodata-hint { font-size: 12px; color: var(--accent-2); margin-top: 4px; }
+
+.mbar .tgt { position: absolute; top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--text); box-shadow: 0 0 0 2px var(--surface); }
+.rank-card { background: linear-gradient(135deg, #1d2230 0%, #171a21 70%); }
+.rank-card h2 { font-size: 22px; margin: 2px 0; }
+.rank-emoji { font-size: 40px; line-height: 1; }
+.ladder { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin: 14px 0; }
+.ladder .rung { height: 38px; border-radius: 10px; display: grid; place-items: center; background: var(--surface-2); border: 1px solid var(--line); font-size: 18px; }
+.ladder .rung span { filter: grayscale(1); opacity: .45; }
+.ladder .rung.done span { filter: none; opacity: .85; }
+.ladder .rung.on { border-color: var(--accent); background: var(--accent-soft); }
+.ladder .rung.on span { filter: none; opacity: 1; }
+.checks { display: grid; gap: 6px; font-size: 13px; color: var(--text-2); }
+.checks > div { display: flex; gap: 8px; align-items: center; }
+.checks > div > span:first-child { width: 16px; text-align: center; color: var(--text-3); }
+.checks > div.ok { color: var(--text); }
+.checks > div.ok > span:first-child { color: var(--good); }
+.checks .have { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--text-3); }
+.goal-opt { display: flex; gap: 12px; align-items: center; text-align: left; width: 100%; color: inherit; }
+.goal-opt.on { border-color: var(--good); }

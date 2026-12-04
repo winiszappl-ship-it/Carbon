@@ -2,7 +2,7 @@ import { MUSCLES, MUSCLE_ALIASES, CATEGORIES, EXERCISES, DEFAULT_TEMPLATES, QUOT
 import { bodyMap } from './body.js';
 import { lineChart, barChart } from './charts.js';
 import { toolsHTML, bindTools } from './calc.js';
-import { computeLevels, LEVELS, levelInfo, levelScore, TEST_EXERCISE } from './level.js';
+import { computeLevels, LEVELS, levelInfo, levelScore, TEST_EXERCISE, GOALS, goalTargets, goalProgress, valueForLevel, RANKS, rankChecks, computeRank } from './level.js';
 
 /* =========================================================================
    Stan aplikacji (localStorage)
@@ -20,6 +20,8 @@ const defaults = () => ({
     profile: { sex: 'm', age: '', height: '' },
     reminders: { enabled: false, days: [1, 3, 5], time: '18:00', inactivity: 3 },
     lastNotified: null,
+    goal: 'athletic',
+    customGoal: null,
   },
 });
 
@@ -808,7 +810,7 @@ function customExerciseForm(opts = {}) {
 }
 
 /* =========================================================================
-   FORMA – poziom wytrenowania partii mięśniowych
+   FORMA – poziom wytrenowania partii, sylwetki docelowe i rangi
    ========================================================================= */
 const MUSCLE_ORDER = ['chest', 'shoulders', 'rear_delts', 'traps', 'lats', 'lower_back', 'biceps', 'triceps', 'forearms',
   'abs', 'obliques', 'glutes', 'quads', 'hamstrings', 'adductors', 'calves'];
@@ -816,6 +818,15 @@ const latestWeight = () => [...S.body].sort((a, b) => b.date - a.date)[0]?.weigh
 const levelsNow = () => computeLevels({
   workouts: S.workouts, exercises: allExercises(), muscles: MUSCLES, bw: latestWeight(), sex: S.settings.profile.sex,
 });
+const currentGoal = () => GOALS.find(g => g.id === S.settings.goal) || GOALS.find(g => g.id === 'athletic');
+const currentTargets = () => goalTargets(currentGoal().id, S.settings.customGoal);
+const levelColors = levels => Object.fromEntries(Object.entries(levels).filter(([, l]) => l != null && l > 0).map(([m, l]) => [m, levelInfo(l).color]));
+
+/** Wartość progowa w czytelnej formie (dla danego rodzaju normy). */
+function targetText(r, L, bw) {
+  const v = valueForLevel(r.th, L), k = r.std.k;
+  return k === 'bw' ? `1RM ${fmt(Math.ceil((v * bw) / 2.5) * 2.5)} kg` : k === 'time' ? `${Math.ceil(v)} s` : `${Math.ceil(v)} powt.`;
+}
 
 /** Opis wyniku w ćwiczeniu i ile brakuje do kolejnego poziomu. */
 function perfText(r, bw) {
@@ -826,8 +837,7 @@ function perfText(r, bw) {
   let next = '';
   if (r.level < 5) {
     const i = Math.floor(r.level);
-    const tgt = k === 'bw' ? `1RM ${fmt(Math.ceil((r.th[i] * bw) / 2.5) * 2.5)} kg` : k === 'time' ? `${r.th[i]} s` : `${Math.ceil(r.th[i])} powt.`;
-    next = `Do poziomu „${LEVELS[i + 1].short}”: ${tgt}`;
+    next = `Do poziomu „${LEVELS[i + 1].short}”: ${targetText(r, i + 1, bw)}`;
   }
   const times = k === 'bw' && r.value >= r.th[0] ? ` · ${fmt(r.value / r.th[0], 1)}× tyle co przeciętna osoba` : '';
   return { val, avg, next, times };
@@ -840,50 +850,80 @@ function compareText(level) {
   return 'znacznie powyżej przeciętnej osoby';
 }
 
+function rankCard(RK) {
+  const { idx, rank, next, stats } = RK;
+  const ladder = RANKS.map((r, i) => `<div class="rung${i === idx ? ' on' : i < idx ? ' done' : ''}" title="${r.name}"><span>${r.emoji}</span></div>`).join('');
+  let nextHTML = '<div class="small" style="color:var(--good)">Najwyższa ranga – jesteś legendą! 🏆</div>';
+  if (next) {
+    const checks = rankChecks(next, stats);
+    const span = next.min - rank.min;
+    const pct = Math.max(0, Math.min(100, ((stats.score - rank.min) / span) * 100));
+    nextHTML = `<div class="row small"><span class="grow muted">Następna ranga: <b style="color:var(--text)">${next.emoji} ${next.name}</b></span><span class="muted num">${stats.score}/${next.min}</span></div>
+      <div class="goal-bar" style="margin:8px 0 10px"><i style="width:${pct}%"></i></div>
+      <div class="checks">${checks.map(c => `<div class="${c.ok ? 'ok' : ''}"><span>${c.ok ? '✓' : '○'}</span>${c.label}<span class="have">${c.have}</span></div>`).join('')}</div>`;
+  }
+  return `<div class="card rank-card">
+    <div class="row"><div class="rank-emoji">${rank.emoji}</div>
+      <div class="grow"><div class="tiny">Twoja ranga sylwetki</div><h2>${rank.name}</h2><div class="small muted">${rank.desc}</div></div>
+      <div style="text-align:right"><div class="score-big" style="font-size:32px">${stats.score}</div><div class="tiny">/100 pkt</div></div></div>
+    <button class="ladder" data-action="rank-info" aria-label="Wszystkie rangi" style="width:100%;background:none;border:0;padding:0">${ladder}</button>
+    ${nextHTML}
+  </div>`;
+}
+
 function viewBody() {
   const R = levelsNow();
   const bw = latestWeight();
-  const colors = {};
-  MUSCLE_ORDER.forEach(m => { const r = R.muscles[m]; if (r.level !== null) colors[m] = levelInfo(r.level).color; });
+  const G = currentGoal(), T = currentTargets();
+  const RK = computeRank(R);
+  const prog = Math.round(goalProgress(R, T) * 100);
+  const mode = ui.formView || 'now';
+  const colors = mode === 'goal' ? levelColors(T) : levelColors(Object.fromEntries(MUSCLE_ORDER.map(m => [m, R.muscles[m].level])));
   const known = MUSCLE_ORDER.filter(m => R.muscles[m].level !== null);
   const missing = MUSCLE_ORDER.filter(m => R.muscles[m].level === null);
   const ov = R.overall;
-  const ovInfo = ov !== null ? levelInfo(ov) : null;
-  const legend = LEVELS.map(l => `<span><i style="background:${l.color}"></i>${l.short}</span>`).join('') + '<span><i class="hatch"></i>Brak danych</span>';
+  const legend = LEVELS.map(l => `<span><i style="background:${l.color}"></i>${l.short}</span>`).join('') + (mode === 'now' ? '<span><i class="hatch"></i>Brak danych</span>' : '');
   const testBtn = id => S.active
     ? `<button class="btn sm" data-action="add-to-active" data-id="${id}">${ICON.plus} Dodaj do treningu</button>`
     : `<button class="btn sm" data-action="start-with" data-id="${id}">Zacznij z tym ćwiczeniem</button>`;
-  const rows = [...known.sort((a, b) => R.muscles[b].level - R.muscles[a].level), ...missing].map(m => {
-    const r = R.muscles[m];
+  const gap = m => (R.muscles[m].level === null ? T[m] : T[m] - R.muscles[m].level);
+  const sortKey = ui.formSort || 'gap';
+  const ordered = sortKey === 'gap'
+    ? [...MUSCLE_ORDER].sort((a, b) => gap(b) - gap(a))
+    : [...known.sort((a, b) => R.muscles[b].level - R.muscles[a].level), ...missing];
+  const rows = ordered.map(m => {
+    const r = R.muscles[m], tgt = levelScore(T[m]), tInfo = levelInfo(T[m]);
+    const tick = `<b class="tgt" style="left:${tgt}%" title="cel"></b>`;
     if (r.level === null) {
       const t = exById(TEST_EXERCISE[m]);
       return `<div class="item" style="display:block">
-        <div class="mrow"><span class="sw hatch"></span><div><b>${MUSCLES[m]}</b><div class="small muted">Brak danych</div></div><span class="mscore muted">–</span></div>
+        <div class="mrow"><span class="sw hatch"></span><div><b>${MUSCLES[m]}</b><div class="small muted">Brak danych · cel ${tgt} pkt</div></div><span class="mscore muted">–</span></div>
+        <div class="mbar">${tick}</div>
         <div class="nodata-hint">Wykonaj np. <b>${esc(t.name)}</b> i zapisz trening, żeby ocenić tę partię.</div>
         <div style="margin-top:8px">${testBtn(t.id)}</div></div>`;
     }
-    const info = levelInfo(r.level), sc = levelScore(r.level);
+    const info = levelInfo(r.level), sc = levelScore(r.level), diff = tgt - sc;
     return `<button class="item" style="display:block" data-action="muscle-detail" data-m="${m}">
       <div class="mrow"><span class="sw" style="background:${info.color}"></span>
         <div class="grow"><b>${MUSCLES[m]}</b> <span class="small muted">· ${info.short}</span>
-          ${r.basis === 'secondary' ? '<div class="tiny">szacunek z ćwiczeń pomocniczych</div>' : ''}${r.stale ? '<div class="tiny">dane sprzed ponad 90 dni</div>' : ''}</div>
+          <div class="tiny">${diff <= 0 ? '<span style="color:var(--good)">✓ cel osiągnięty</span>' : `cel ${tgt} pkt (${tInfo.short}) · brakuje <b style="color:var(--accent-2)">${diff}</b>`}${r.basis === 'secondary' ? ' · szacunek z ćwiczeń pomocniczych' : ''}${r.stale ? ' · dane sprzed 90+ dni' : ''}</div></div>
         <span class="mscore">${sc}</span></div>
-      <div class="mbar"><i style="width:${sc}%;background:${info.color}"></i></div></button>`;
+      <div class="mbar"><i style="width:${sc}%;background:${info.color}"></i>${tick}</div></button>`;
   }).join('');
-  const weak = known.filter(m => R.muscles[m].basis === 'primary').sort((a, b) => R.muscles[a].level - R.muscles[b].level).slice(0, 3);
+  const gaps = MUSCLE_ORDER.filter(m => gap(m) > 0.05).sort((a, b) => gap(b) - gap(a)).slice(0, 3);
 
   return `<div class="view">
+    ${rankCard(RK)}
+
     <div class="card">
-      ${ov !== null ? `
-        <div class="row" style="align-items:flex-end"><div class="score-big">${levelScore(ov)}<span class="muted" style="font-size:18px">/100</span></div>
-          <div class="grow" style="text-align:right"><span class="badge" style="background:${ovInfo.color}22;color:${ovInfo.color}">● ${ovInfo.name}</span></div></div>
-        <div class="small muted" style="margin-top:6px">Ogólnie jesteś <b style="color:var(--text)">${compareText(ov)}</b>.</div>
-        <div class="score-track"><div class="fill" style="width:${levelScore(ov)}%;background:${ovInfo.color}"></div>
-          <div class="avg" style="left:20%;width:20%"></div></div>
-        <div class="avg-l"><span style="left:30%">przeciętna osoba</span></div>
-        <div class="tiny">Ocena ${known.length} z ${MUSCLE_ORDER.length} partii mięśniowych. Przeciętna osoba to ok. 20–40 pkt.</div>`
-      : `<h3>Jak bardzo wytrenowane jest Twoje ciało?</h3>
-        <div class="small muted" style="margin-top:6px">Zapisz treningi z ćwiczeniami siłowymi, a każda partia mięśniowa dostanie ocenę w porównaniu z przeciętną osobą. Szare partie to te, o których jeszcze nic nie wiemy.</div>`}
+      <div class="row"><div class="rank-emoji" style="font-size:30px">${G.emoji}</div>
+        <div class="grow"><div class="tiny">Sylwetka docelowa</div><h3>${G.name}</h3></div>
+        <button class="btn sm" data-action="goal-pick">Zmień</button></div>
+      <div class="row small" style="margin-top:12px"><span class="grow muted">Realizacja celu</span><b class="num">${prog}%</b></div>
+      <div class="goal-bar" style="margin-top:6px"><i style="width:${prog}%;background:var(--good)"></i></div>
+      ${gaps.length ? `<div class="small muted" style="margin-top:10px">Największe braki: ${gaps.map(m => `<b style="color:var(--text)">${MUSCLES[m]}</b>`).join(', ')}.</div>`
+        : '<div class="small" style="margin-top:10px;color:var(--good)">🎉 Wszystkie partie osiągnęły cel! Czas na ambitniejszą sylwetkę?</div>'}
+      ${G.id === 'custom' ? '<button class="btn sm ghost" style="margin-top:8px" data-action="goal-edit">✏️ Edytuj własny cel</button>' : ''}
     </div>
 
     ${!bw ? `<div class="card nudge">
@@ -893,29 +933,35 @@ function viewBody() {
       <button class="btn primary" data-action="body-add">Zapisz</button></form></div>` : ''}
 
     <div class="card">
-      <div class="card-h"><h3>Mapa wytrenowania</h3><span class="tiny">dotknij partii</span></div>
+      <div class="card-h"><h3>Mapa wytrenowania</h3>
+        <div class="seg"><button class="${mode === 'now' ? 'on' : ''}" data-action="form-view" data-v="now">Teraz</button><button class="${mode === 'goal' ? 'on' : ''}" data-action="form-view" data-v="goal">Cel</button></div></div>
       ${bodyMap([], [], { colors })}
       <div class="lvl-legend">${legend}</div>
+      <div class="tiny" style="text-align:center;margin-top:6px">${mode === 'goal' ? `Docelowe poziomy dla sylwetki „${G.name}”` : ov !== null ? `Ogólnie jesteś ${compareText(ov)} · dotknij partii, by zobaczyć szczegóły` : 'Dotknij partii, by zobaczyć szczegóły'}</div>
     </div>
 
-    ${weak.length >= 2 ? `<div class="card"><h3 style="margin-bottom:6px">🎯 Najsłabsze partie</h3>
-      <div class="small muted">Warto dołożyć im serii: ${weak.map(m => `<b style="color:var(--text)">${MUSCLES[m]}</b>`).join(', ')}.</div></div>` : ''}
-
-    <div class="card flat"><div class="card-h" style="padding:16px 16px 0"><h3>Partie mięśniowe</h3><span class="tiny">0–100 pkt</span></div>
+    <div class="card flat"><div class="card-h" style="padding:16px 16px 0"><h3>Partie mięśniowe</h3>
+      <div class="seg"><button class="${sortKey === 'gap' ? 'on' : ''}" data-action="form-sort" data-v="gap">Do celu</button><button class="${sortKey === 'level' ? 'on' : ''}" data-action="form-sort" data-v="level">Poziom</button></div></div>
+      <div class="tiny" style="padding:6px 16px 0">Pionowa kreska na pasku = cel dla sylwetki „${G.name}”.</div>
       <div class="list">${rows}</div></div>
 
     <p class="tiny">Ocena opiera się na Twoich najlepszych wynikach z ostatnich 90 dni (szacowany ciężar maksymalny względem masy ciała, powtórzenia lub czas)
-      i typowych normach siłowych dla ${S.settings.profile.sex === 'f' ? 'kobiet' : 'mężczyzn'} – płeć zmienisz w ustawieniach. Poziomy: przeciętna nietrenująca osoba → kilka miesięcy treningu → 1–2 lata → zaawansowany → elita.
-      To przybliżenie, nie badanie. Przy hantlach wpisuj ciężar jednej hantli.</p>
+      i typowych normach siłowych dla ${S.settings.profile.sex === 'f' ? 'kobiet' : 'mężczyzn'} – płeć zmienisz w ustawieniach. 20 pkt ≈ przeciętna nietrenująca osoba, 40 – kilka miesięcy treningu,
+      60 – 1–2 lata, 80 – zaawansowany, 100 – elita. To przybliżenie, nie badanie. Przy hantlach wpisuj ciężar jednej hantli.</p>
   </div>`;
 }
 
 function muscleDetail(m) {
   const R = levelsNow(), r = R.muscles[m], bw = latestWeight();
+  const G = currentGoal(), T = currentTargets(), tgtL = T[m], tgt = levelScore(tgtL);
+  const goalLine = `<div class="card" style="border-color:#2c4a3a"><div class="row"><span style="font-size:22px">${G.emoji}</span>
+    <div class="grow"><div class="tiny">Cel dla sylwetki „${G.name}”</div><b>${tgt} pkt · ${levelInfo(tgtL).name}</b></div>
+    ${r.level !== null ? (levelScore(r.level) >= tgt ? '<span class="badge pr">✓ osiągnięty</span>' : `<span class="badge s">brakuje ${tgt - levelScore(r.level)} pkt</span>`) : ''}</div></div>`;
   if (r.level === null) {
     const t = exById(TEST_EXERCISE[m]);
     return openSheet(`${sheetHead(MUSCLES[m])}<div class="stack">
       <div class="card">${bodyMap([m], [])}</div>
+      ${goalLine}
       <div class="small">Brak danych dla tej partii. Wykonaj np. <b>${esc(t.name)}</b> i zapisz trening.</div>
       ${S.active ? `<button class="btn primary block" data-action="add-to-active" data-id="${t.id}">${ICON.plus} Dodaj do treningu</button>`
         : `<button class="btn primary block" data-action="start-with" data-id="${t.id}">Zacznij trening z tym ćwiczeniem</button>`}</div>`);
@@ -925,25 +971,104 @@ function muscleDetail(m) {
   const others = r.basis === 'primary' ? r.sec : [];
   const exCard = x => {
     const t = perfText(x, bw), li = levelInfo(x.level);
+    const goalT = x.level < tgtL ? `<div class="small" style="margin-top:4px;color:var(--good)">${G.emoji} Na cel „${G.name}”: ${targetText(x, tgtL, bw)}</div>` : '';
     return `<div class="card"><div class="row"><b class="grow">${esc(x.e.name)}</b><span class="badge" style="color:${li.color}">● ${li.short}</span></div>
       <div class="small" style="margin-top:6px">${t.val}${t.times}</div>
-      <div class="tiny">Najlepsza seria: ${x.std.k === 'time' ? x.reps + ' s' : (x.kg ? fmt(x.kg) + ' kg × ' : '') + x.reps + (x.std.k === 'time' ? '' : ' powt.')} · ${fmtDate(x.date, { day: 'numeric', month: 'short', year: 'numeric' })}${x.stale ? ' (ponad 90 dni temu)' : ''}</div>
+      <div class="tiny">Najlepsza seria: ${x.std.k === 'time' ? x.reps + ' s' : (x.kg ? fmt(x.kg) + ' kg × ' : '') + x.reps + ' powt.'} · ${fmtDate(x.date, { day: 'numeric', month: 'short', year: 'numeric' })}${x.stale ? ' (ponad 90 dni temu)' : ''}</div>
       <div class="tiny">Przeciętna osoba: ok. ${t.avg}</div>
-      ${t.next ? `<div class="small" style="margin-top:6px;color:var(--accent-2)">${t.next}</div>` : '<div class="small" style="margin-top:6px;color:var(--good)">Poziom elitarny 🏆</div>'}</div>`;
+      ${t.next ? `<div class="small" style="margin-top:6px;color:var(--accent-2)">${t.next}</div>` : '<div class="small" style="margin-top:6px;color:var(--good)">Poziom elitarny 🏆</div>'}
+      ${goalT}</div>`;
   };
   openSheet(`${sheetHead(MUSCLES[m])}
     <div class="stack">
       <div class="card">${bodyMap([], [], { colors: { [m]: info.color } }).replace(/fill:url\(#nodata-hatch\)/g, 'fill:#3d4453')}</div>
       <div class="row" style="align-items:flex-end"><div class="score-big">${sc}<span class="muted" style="font-size:18px">/100</span></div>
         <div class="grow" style="text-align:right"><span class="badge" style="color:${info.color}">● ${info.name}</span></div></div>
+      <div class="mbar" style="height:8px"><i style="width:${sc}%;background:${info.color}"></i><b class="tgt" style="left:${tgt}%"></b></div>
       <div class="small muted">Ta partia jest <b style="color:var(--text)">${compareText(r.level)}</b>.
         ${r.basis === 'secondary' ? 'Ocena pochodzi tylko z ćwiczeń, w których ta partia pomaga – wykonaj ćwiczenie dla niej (np. ' + esc(exById(TEST_EXERCISE[m]).name) + '), żeby wynik był dokładniejszy.' : ''}</div>
+      ${goalLine}
       <div class="kv"><div><div class="v">${fmt(r.weekSets, 1)}</div><div class="l">serie w ostatnich 7 dniach</div></div>
         <div><div class="v">${list.length + others.length}</div><div class="l">ocenionych ćwiczeń</div></div></div>
       <h3>${r.basis === 'primary' ? 'Ćwiczenia główne' : 'Ćwiczenia pomocnicze'}</h3>
       ${list.map(exCard).join('')}
       ${others.length ? `<h3>Pomagają też</h3>${others.map(exCard).join('')}` : ''}
     </div>`);
+}
+
+/** Lista wszystkich rang z wymaganiami. */
+function rankInfo() {
+  const RK = computeRank(levelsNow());
+  openSheet(`${sheetHead('Rangi sylwetki')}
+    <div class="stack">
+      <div class="small muted">Wyższe rangi wymagają nie tylko wysokiego wyniku, ale też harmonii: żadna partia nie może zostać daleko w tyle.</div>
+      ${RANKS.map((r, i) => `<div class="card${i === RK.idx ? ' goal-opt on' : ''}" style="display:block">
+        <div class="row"><span style="font-size:28px">${r.emoji}</span><div class="grow"><b>${r.name}</b>${i === RK.idx ? ' <span class="badge pr">Twoja ranga</span>' : i < RK.idx ? ' <span class="badge">✓</span>' : ''}
+          <div class="small muted">${r.desc}</div></div></div>
+        <div class="checks" style="margin-top:8px">${rankChecks(r, RK.stats).map(c => `<div class="${c.ok ? 'ok' : ''}"><span>${c.ok ? '✓' : '○'}</span>${c.label}<span class="have">${c.have}</span></div>`).join('')}</div>
+      </div>`).join('')}
+    </div>`);
+}
+
+/** Wybór sylwetki docelowej. */
+function goalPicker() {
+  const R = levelsNow();
+  const sheet = openSheet(`${sheetHead('Sylwetka docelowa')}
+    <div class="stack">
+      <div class="small muted">Wybierz, do jakiej sylwetki dążysz. Każda ma własny docelowy poziom dla każdej partii mięśniowej.</div>
+      ${GOALS.map(g => {
+        const T = goalTargets(g.id, S.settings.customGoal);
+        const prog = Math.round(goalProgress(R, T) * 100);
+        const on = currentGoal().id === g.id;
+        return `<button class="card goal-opt${on ? ' on' : ''}" data-goal="${g.id}">
+          <div class="mini-map" style="width:64px">${bodyMap([], [], { colors: levelColors(T) })}</div>
+          <div class="grow"><div class="row"><b class="grow">${g.emoji} ${g.name}</b>${on ? '<span class="badge pr">wybrana</span>' : ''}</div>
+            <div class="small muted">${g.desc}</div>
+            <div class="tiny" style="margin-top:4px">Średni cel: ${levelScore(Object.values(T).reduce((a, v) => a + v, 0) / 16)} pkt · realizacja: ${prog}%</div></div></button>`;
+      }).join('')}
+    </div>`);
+  sheet.addEventListener('click', e => {
+    const b = e.target.closest('[data-goal]');
+    if (!b) return;
+    if (b.dataset.goal === 'custom') return goalEditor();
+    S.settings.goal = b.dataset.goal; save(); closeSheet(); render();
+    toast(`Cel: ${currentGoal().emoji} ${currentGoal().name}`);
+  });
+}
+
+/** Edytor własnego celu: suwak 0–100 pkt dla każdej partii. */
+function goalEditor() {
+  const start = { ...currentTargets() };
+  const vals = Object.fromEntries(MUSCLE_ORDER.map(m => [m, levelScore(start[m])]));
+  const sheet = openSheet(`${sheetHead('Własny cel')}
+    <div class="stack">
+      <div class="small muted">Ustaw docelowy poziom każdej partii (20 = przeciętna osoba, 60 = 1–2 lata treningu, 100 = elita). Startujesz od ustawień obecnej sylwetki.</div>
+      <div class="card" data-prev>${bodyMap([], [], { colors: levelColors(Object.fromEntries(MUSCLE_ORDER.map(m => [m, vals[m] / 20]))) })}</div>
+      <div class="row wrap">${GOALS.filter(g => g.id !== 'custom').map(g => `<button class="chip" data-preset="${g.id}">${g.emoji} ${g.name}</button>`).join('')}</div>
+      ${MUSCLE_ORDER.map(m => `<label class="field"><span class="row"><span class="grow">${MUSCLES[m]}</span><b class="num" data-v="${m}">${vals[m]}</b></span>
+        <input type="range" min="0" max="100" step="5" value="${vals[m]}" data-r="${m}" style="width:100%;accent-color:var(--accent)"></label>`).join('')}
+      <button class="btn primary block" data-save>Zapisz własny cel</button>
+    </div>`);
+  const preview = () => { $('[data-prev]', sheet).innerHTML = bodyMap([], [], { colors: levelColors(Object.fromEntries(MUSCLE_ORDER.map(m => [m, vals[m] / 20]))) }); };
+  sheet.addEventListener('input', e => {
+    const m = e.target.dataset.r;
+    if (!m) return;
+    vals[m] = +e.target.value;
+    $(`[data-v="${m}"]`, sheet).textContent = vals[m];
+    preview();
+  });
+  sheet.addEventListener('click', e => {
+    const p = e.target.closest('[data-preset]');
+    if (p) {
+      const T = goalTargets(p.dataset.preset);
+      MUSCLE_ORDER.forEach(m => { vals[m] = levelScore(T[m]); $(`[data-r="${m}"]`, sheet).value = vals[m]; $(`[data-v="${m}"]`, sheet).textContent = vals[m]; });
+      preview();
+    }
+    if (e.target.closest('[data-save]')) {
+      S.settings.customGoal = Object.fromEntries(MUSCLE_ORDER.map(m => [m, vals[m] / 20]));
+      S.settings.goal = 'custom'; save(); closeSheet(); render(); toast('Zapisano własny cel ✔');
+    }
+  });
 }
 
 /* =========================================================================
@@ -1175,6 +1300,11 @@ const actions = {
   // biblioteka
   'ex-info': el => exerciseInfo(el.dataset.id),
   'muscle-detail': el => muscleDetail(el.dataset.m),
+  'form-view': el => { ui.formView = el.dataset.v; render(); },
+  'form-sort': el => { ui.formSort = el.dataset.v; render(); },
+  'goal-pick': () => goalPicker(),
+  'rank-info': () => rankInfo(),
+  'goal-edit': () => goalEditor(),
   'lib-cat': el => { ui.libCat = el.dataset.cat; render(); },
   'lib-muscle': el => { ui.libMuscle = el.dataset.m || null; if (el.dataset.clear) ui.libQuery = ''; render(); },
   'custom-new': el => customExerciseForm({ name: el.dataset.name || '', muscle: ui.libMuscle }),

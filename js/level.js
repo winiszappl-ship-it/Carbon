@@ -199,3 +199,82 @@ export function computeLevels({ workouts, exercises, muscles, bw, sex, now = Dat
   const overall = known.length ? known.reduce((a, r) => a + r.level, 0) / known.length : null;
   return { muscles: out, overall, needsWeight };
 }
+
+/* ---------------------------------------------------------------------------
+   Sylwetki docelowe: docelowy poziom (0–5) każdej partii.
+   --------------------------------------------------------------------------- */
+const ALL = ['chest', 'shoulders', 'rear_delts', 'traps', 'lats', 'lower_back', 'biceps', 'triceps', 'forearms',
+  'abs', 'obliques', 'glutes', 'quads', 'hamstrings', 'adductors', 'calves'];
+const goal = (base, over = {}) => Object.fromEntries(ALL.map(m => [m, over[m] ?? base]));
+
+export const GOALS = [
+  { id: 'fit', emoji: '🙂', name: 'Zdrowy i sprawny', desc: 'Dobra forma na co dzień: całe ciało silniejsze niż u przeciętnej osoby, bez przesady.', t: goal(2) },
+  { id: 'beach', emoji: '🏖️', name: 'Plażowe ciało', desc: 'Klatka, barki, ramiona i brzuch na pierwszym planie.',
+    t: goal(2.5, { chest: 3.5, shoulders: 3.5, biceps: 3.5, triceps: 3.5, abs: 3.5, obliques: 3, quads: 2, hamstrings: 2, adductors: 2, calves: 2 }) },
+  { id: 'hourglass', emoji: '⏳', name: 'Klepsydra', desc: 'Mocne pośladki i nogi, wąska talia, smukła i zgrabna góra.',
+    t: goal(2.5, { glutes: 4, hamstrings: 3.5, quads: 3, adductors: 3, abs: 3, obliques: 2.5, chest: 2, biceps: 2, traps: 2 }) },
+  { id: 'athletic', emoji: '🏃', name: 'Atletyczny', desc: 'Proporcjonalny, silny i sprawny jak sportowiec.', t: goal(3, { abs: 3.5 }) },
+  { id: 'greek', emoji: '🏛️', name: 'Grecki bóg', desc: 'Klasyczna estetyka: szerokie barki, plecy w kształcie litery V, płaski brzuch i harmonijne proporcje.',
+    t: goal(3.5, { shoulders: 4.2, lats: 4.2, chest: 4, rear_delts: 3.8, abs: 4, traps: 3, adductors: 3, forearms: 3.2 }) },
+  { id: 'spartan', emoji: '🛡️', name: 'Spartanin', desc: 'Funkcjonalna siła wojownika: żelazny korpus, mocny chwyt i nogi.',
+    t: goal(3.5, { abs: 4, obliques: 4, lower_back: 4, forearms: 4, traps: 4, glutes: 4, quads: 4, hamstrings: 4 }) },
+  { id: 'powerlifter', emoji: '🏋️', name: 'Trójboista', desc: 'Maksymalna siła w przysiadzie, wyciskaniu i martwym ciągu.',
+    t: goal(3, { quads: 4.5, glutes: 4.5, hamstrings: 4, lower_back: 4.5, chest: 4.3, triceps: 4.2, lats: 3.8, traps: 4, shoulders: 3.8, forearms: 3.8, abs: 3.5, calves: 2.5 }) },
+  { id: 'bodybuilder', emoji: '🏆', name: 'Kulturysta', desc: 'Wszystkie mięśnie rozwinięte do granic możliwości i w równowadze.', t: goal(4.5, { obliques: 4 }) },
+  { id: 'custom', emoji: '✏️', name: 'Własny cel', desc: 'Sam ustawiasz docelowy poziom każdej partii.', t: null },
+];
+
+export function goalTargets(id, custom) {
+  if (id === 'custom') return goal(3, custom || {});
+  return (GOALS.find(g => g.id === id) || GOALS.find(g => g.id === 'athletic')).t;
+}
+
+/** Ile procent celu zrealizowano (brak danych = 0). */
+export function goalProgress(R, targets) {
+  const ms = Object.keys(targets).filter(m => targets[m] > 0);
+  if (!ms.length) return 1;
+  return ms.reduce((a, m) => a + (R.muscles[m]?.level == null ? 0 : Math.min(1, R.muscles[m].level / targets[m])), 0) / ms.length;
+}
+
+/** Odwrotność levelFrom: wartość potrzebna do osiągnięcia danego poziomu. */
+export function valueForLevel(th, L) {
+  if (L <= 0) return 0;
+  if (L < 1) return L * th[0];
+  if (L >= 5) return th[4];
+  const k = Math.floor(L);
+  return th[k - 1] + (L - k) * (th[k] - th[k - 1]);
+}
+
+/* ---------------------------------------------------------------------------
+   Rangi sylwetki. Wyższe rangi wymagają też harmonii (najsłabsza partia)
+   i oceny odpowiedniej liczby partii.
+   --------------------------------------------------------------------------- */
+export const RANKS = [
+  { emoji: '🛋️', name: 'Kanapowiec', min: 0, desc: 'Ciało czeka na pierwszy ruch.' },
+  { emoji: '🚶', name: 'Przeciętny człowiek', min: 20, desc: 'Siła na poziomie przeciętnej nietrenującej osoby.' },
+  { emoji: '🏃', name: 'Sprawny', min: 35, desc: 'Silniejszy niż większość ludzi wokół.' },
+  { emoji: '💪', name: 'Atleta', min: 50, weakest: 25, coverage: 10, desc: 'Widać, że trenujesz – mocne, sprawne ciało.' },
+  { emoji: '🛡️', name: 'Spartanin', min: 65, weakest: 40, coverage: 13, desc: 'Siła i wytrzymałość wojownika, bez słabych ogniw.' },
+  { emoji: '🏛️', name: 'Grecki bóg', min: 80, weakest: 55, coverage: 16, desc: 'Harmonijna, posągowa sylwetka – każda partia dopracowana.' },
+  { emoji: '⚡', name: 'Tytan z Olimpu', min: 95, weakest: 75, coverage: 16, desc: 'Poziom, o którym inni tylko czytają.' },
+];
+
+/** Wymagania danej rangi z informacją, czy są spełnione. */
+export function rankChecks(rank, stats) {
+  const c = [{ ok: stats.score >= rank.min, label: `Wynik ogólny ≥ ${rank.min} pkt`, have: `${stats.score} pkt` }];
+  if (rank.coverage) c.push({ ok: stats.known >= rank.coverage, label: `Ocenione partie ≥ ${rank.coverage}/16`, have: `${stats.known}/16` });
+  if (rank.weakest) c.push({ ok: stats.known > 0 && stats.weakest >= rank.weakest, label: `Najsłabsza partia ≥ ${rank.weakest} pkt`, have: stats.known ? `${stats.weakest} pkt` : '–' });
+  return c;
+}
+
+export function computeRank(R) {
+  const known = Object.values(R.muscles).filter(r => r.level !== null);
+  const stats = {
+    score: R.overall === null ? 0 : levelScore(R.overall),
+    known: known.length,
+    weakest: known.length ? Math.min(...known.map(r => levelScore(r.level))) : 0,
+  };
+  let idx = 0;
+  RANKS.forEach((r, i) => { if (rankChecks(r, stats).every(c => c.ok)) idx = i; });
+  return { idx, rank: RANKS[idx], next: RANKS[idx + 1] || null, stats };
+}

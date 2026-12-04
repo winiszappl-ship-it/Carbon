@@ -1,1 +1,38 @@
-# Carbon
+# Carbon – dziennik siłowni
+
+Aplikacja webowa (PWA) do zapisywania treningów siłowych i śledzenia postępów. Można ją zainstalować na telefonie i używać offline. Nie ma backendu: wszystkie dane zostają na urządzeniu (localStorage).
+
+## Funkcje
+
+- **Trening**: start z pustego treningu, z szablonu (FBW, Push/Pull/Legs, Góra/Dół) albo przez powtórzenie poprzedniego. Przy każdej serii widać wynik z ostatniego razu. Seria odhaczona z pustymi polami przejmuje poprzednie wartości. Po każdej serii startuje timer przerwy z dźwiękiem i wibracją. Własne szablony.
+- **Postęp**: liczba treningów w tygodniu, seria tygodni z rzędu, wykres szacowanego 1RM, maksymalnego ciężaru i objętości dla każdego ćwiczenia, rekordy (PR) wykrywane po treningu, historia, masa ciała i obwód pasa.
+- **Biblioteka ćwiczeń**: 54 ćwiczenia z mapą mięśni (przód i tył, główne i pomocnicze partie) oraz wskazówkami do techniki. Filtrowanie po dotknięciu mięśnia na sylwetce, po kategorii i przez wyszukiwarkę. Można dodawać własne ćwiczenia.
+- **Cytaty motywacyjne**: cytat dnia na ekranie startowym, inny po skończonym treningu i w każdym przypomnieniu.
+- **Przypomnienia**: wybrane dni i godzina oraz przypomnienie po X dniach bez treningu. Działają jako powiadomienia systemowe (gdy aplikacja jest otwarta lub działa w tle) albo jako eksport cyklicznego wydarzenia z alarmem do kalendarza (`.ics`). Ten drugi sposób działa zawsze.
+- **Kalkulatory**: BMI ze zdrowym zakresem wagi, BMR/TDEE (Mifflin-St Jeor), makroskładniki, 1RM z tabelą procentową, tkanka tłuszczowa (US Navy) z FFMI, nawodnienie, talerze na sztangę.
+- Kopia zapasowa: eksport i import do pliku JSON.
+
+## Uruchomienie
+
+Wystarczy dowolny serwer plików statycznych:
+
+```bash
+python3 -m http.server 8000
+# otwórz http://localhost:8000
+```
+
+Aplikację można też opublikować na GitHub Pages (Settings → Pages → branch). Na telefonie otwórz stronę i wybierz „Dodaj do ekranu głównego”.
+
+## Struktura
+
+```
+index.html              szkielet aplikacji
+css/styles.css          wygląd (ciemny motyw, mobile-first)
+js/app.js               logika, widoki, przypomnienia
+js/data.js              ćwiczenia, cytaty, szablony
+js/body.js              mapa mięśni (SVG)
+js/charts.js            wykresy (canvas)
+js/calc.js              kalkulatory
+sw.js                   service worker (offline + przypomnienia w tle)
+manifest.webmanifest    manifest PWA
+```

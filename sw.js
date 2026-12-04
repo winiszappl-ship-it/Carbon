@@ -1,5 +1,5 @@
 // Service worker: działanie offline + przypomnienia o treningu.
-const VERSION = 'carbon-v6';
+const VERSION = 'carbon-v7';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/styles.css',
   'js/app.js', 'js/data.js', 'js/body.js', 'js/charts.js', 'js/calc.js', 'js/level.js',
@@ -8,7 +8,8 @@ const SHELL = [
 const CONFIG_CACHE = 'carbon-config';
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' – pobierz świeże pliki z serwera, z pominięciem pamięci podręcznej przeglądarki
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {
@@ -25,7 +26,8 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   e.respondWith((async () => {
     try {
-      const res = await fetch(req);
+      // 'no-cache' = zawsze zapytaj serwer, czy plik się zmienił (krótka odpowiedź 304, gdy nie)
+      const res = await fetch(req, { cache: 'no-cache' });
       if (res.ok) (await caches.open(VERSION)).put(req, res.clone());
       return res;
     } catch {

@@ -24,7 +24,6 @@ html, body { margin: 0; background: var(--bg); color: var(--text); }
 body {
   font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Inter, sans-serif;
   min-height: 100dvh;
-  overscroll-behavior-y: none;
 }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; touch-action: manipulation; -webkit-touch-callout: none; }
@@ -54,7 +53,10 @@ main {
   padding: 16px 16px calc(var(--tabbar-h) + var(--safe-b) + 96px);
 }
 .view { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
-html, body { overflow-x: hidden; }
+/* Uwaga: body nie może być kontenerem przewijania (overflow: hidden/auto), bo wtedy
+   gest przewijania na telefonie trafia do body zamiast do strony. „clip” przycina bez tego. */
+html { overflow-x: hidden; overscroll-behavior-y: none; }
+body { overflow-x: clip; }
 
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;

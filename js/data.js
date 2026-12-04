@@ -166,6 +166,10 @@ export const EXERCISES = [
     'Biodra dociśnięte do ławki.',
     'Powolna faza ekscentryczna (3 s).',
   ]),
+  E('adductor', 'Przywodzenie nóg na maszynie', 'Nogi', 'Maszyna', ['adductors'], [], [
+    'Ruch powolny i kontrolowany, bez odbijania ciężaru.',
+    'Pracuj w zakresie, w którym nie czujesz bólu w pachwinie.',
+  ]),
   E('hip_thrust', 'Hip thrust', 'Nogi', 'Sztanga', ['glutes'], ['hamstrings', 'quads'], [
     'Łopatki oparte o ławkę, broda przy klatce.',
     'Na górze mocno spnij pośladki, bez przeprostu w lędźwiach.',

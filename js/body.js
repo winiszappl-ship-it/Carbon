@@ -40,14 +40,18 @@ const BACK = {
   calves: ['M72,278 Q66,296 70,318 Q76,331 84,327 Q90,310 89,292 Q86,280 80,276 Q76,276 72,278 Z'],
 };
 
-function figure(shapes, primary, secondary, label) {
+function figure(shapes, primary, secondary, label, colors) {
   const parts = Object.entries(shapes).map(([m, paths]) => {
     const cls = primary.includes(m) ? 'm p' : secondary.includes(m) ? 'm s' : 'm';
-    return paths.map(d => `<path class="${cls}" data-muscle="${m}" d="${d}"/>`).join('');
+    let style = '';
+    if (colors) style = colors[m] ? ` style="fill:${colors[m]}"` : ' style="fill:url(#nodata-hatch)"';
+    return paths.map(d => `<path class="${cls}" data-muscle="${m}" d="${d}"${style}/>`).join('');
   }).join('');
   const half = `<path class="sil" d="${SILHOUETTE}"/>${parts}`;
   return `<figure class="bodyfig">
     <svg viewBox="30 0 140 372" role="img" aria-label="${label}">
+      ${colors ? `<defs><pattern id="nodata-hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <rect width="5" height="5" fill="#4a505c"/><line x1="0" y1="0" x2="0" y2="5" stroke="#5f6675" stroke-width="2"/></pattern></defs>` : ''}
       <ellipse class="sil" cx="100" cy="25" rx="15" ry="19"/>
       <g>${half}</g>
       <g transform="translate(200,0) scale(-1,1)">${half}</g>
@@ -57,12 +61,12 @@ function figure(shapes, primary, secondary, label) {
 }
 
 /** Zwraca HTML z dwiema sylwetkami (przód i tył) z podświetlonymi mięśniami. */
-export function bodyMap(primary = [], secondary = [], { interactive = false, selected = null, pickable = false } = {}) {
+export function bodyMap(primary = [], secondary = [], { interactive = false, selected = null, pickable = false, colors = null } = {}) {
   const sel = selected ? [selected] : [];
   const p = interactive ? sel : primary;
   const s = interactive ? [] : secondary;
-  return `<div class="bodymap${interactive ? ' interactive' : ''}${pickable ? ' pickable' : ''}">
-    ${figure(FRONT, p, s, 'Przód')}
-    ${figure(BACK, p, s, 'Tył')}
+  return `<div class="bodymap${interactive ? ' interactive' : ''}${pickable ? ' pickable' : ''}${colors ? ' leveled' : ''}">
+    ${figure(FRONT, p, s, 'Przód', colors)}
+    ${figure(BACK, p, s, 'Tył', colors)}
   </div>`;
 }

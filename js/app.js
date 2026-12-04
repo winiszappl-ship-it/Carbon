@@ -2,6 +2,7 @@ import { MUSCLES, MUSCLE_ALIASES, CATEGORIES, EXERCISES, DEFAULT_TEMPLATES, QUOT
 import { bodyMap } from './body.js';
 import { lineChart, barChart } from './charts.js';
 import { toolsHTML, bindTools } from './calc.js';
+import { computeLevels, LEVELS, levelInfo, levelScore, TEST_EXERCISE } from './level.js';
 
 /* =========================================================================
    Stan aplikacji (localStorage)
@@ -145,7 +146,7 @@ function weekStreak() {
    ========================================================================= */
 let tab = 'start';
 const ui = { libCat: 'Wszystkie', libMuscle: null, libQuery: '', progEx: null, progMetric: null, quote: null };
-const TITLES = { start: 'Carbon', workout: 'Trening', progress: 'Postęp', library: 'Ćwiczenia', tools: 'Kalkulatory', settings: 'Ustawienia' };
+const TITLES = { start: 'Carbon', workout: 'Trening', body: 'Twoja forma', progress: 'Postęp', library: 'Ćwiczenia', tools: 'Kalkulatory', settings: 'Ustawienia' };
 
 function go(t) {
   tab = t;
@@ -158,7 +159,7 @@ function render() {
   document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   $('#title').textContent = TITLES[tab];
   $('#activeDot').className = S.active ? 'dot' : '';
-  const views = { start: viewStart, workout: viewWorkout, progress: viewProgress, library: viewLibrary, tools: viewTools, settings: viewSettings };
+  const views = { start: viewStart, workout: viewWorkout, body: viewBody, progress: viewProgress, library: viewLibrary, tools: viewTools, settings: viewSettings };
   app.innerHTML = views[tab]();
   after[tab]?.();
   tick();
@@ -807,6 +808,145 @@ function customExerciseForm(opts = {}) {
 }
 
 /* =========================================================================
+   FORMA – poziom wytrenowania partii mięśniowych
+   ========================================================================= */
+const MUSCLE_ORDER = ['chest', 'shoulders', 'rear_delts', 'traps', 'lats', 'lower_back', 'biceps', 'triceps', 'forearms',
+  'abs', 'obliques', 'glutes', 'quads', 'hamstrings', 'adductors', 'calves'];
+const latestWeight = () => [...S.body].sort((a, b) => b.date - a.date)[0]?.weight || null;
+const levelsNow = () => computeLevels({
+  workouts: S.workouts, exercises: allExercises(), muscles: MUSCLES, bw: latestWeight(), sex: S.settings.profile.sex,
+});
+
+/** Opis wyniku w ćwiczeniu i ile brakuje do kolejnego poziomu. */
+function perfText(r, bw) {
+  const k = r.std.k;
+  const val = k === 'bw' ? `1RM ≈ ${fmt(r.value * bw)} kg (${fmt(r.value, 2)}× masy ciała)`
+    : k === 'time' ? `${Math.round(r.value)} s` : `${Math.round(r.value)} powt.${r.std.load && r.kg > 0 ? ' (przeliczone z obciążenia)' : ''}`;
+  const avg = k === 'bw' ? `${fmt(r.th[0] * bw, 0)} kg` : k === 'time' ? `${r.th[0]} s` : `${r.th[0]} powt.`;
+  let next = '';
+  if (r.level < 5) {
+    const i = Math.floor(r.level);
+    const tgt = k === 'bw' ? `1RM ${fmt(Math.ceil((r.th[i] * bw) / 2.5) * 2.5)} kg` : k === 'time' ? `${r.th[i]} s` : `${Math.ceil(r.th[i])} powt.`;
+    next = `Do poziomu „${LEVELS[i + 1].short}”: ${tgt}`;
+  }
+  const times = k === 'bw' && r.value >= r.th[0] ? ` · ${fmt(r.value / r.th[0], 1)}× tyle co przeciętna osoba` : '';
+  return { val, avg, next, times };
+}
+
+function compareText(level) {
+  if (level < 1) return 'poniżej przeciętnej osoby';
+  if (level < 2) return 'na poziomie przeciętnej osoby';
+  if (level < 3) return 'powyżej przeciętnej osoby';
+  return 'znacznie powyżej przeciętnej osoby';
+}
+
+function viewBody() {
+  const R = levelsNow();
+  const bw = latestWeight();
+  const colors = {};
+  MUSCLE_ORDER.forEach(m => { const r = R.muscles[m]; if (r.level !== null) colors[m] = levelInfo(r.level).color; });
+  const known = MUSCLE_ORDER.filter(m => R.muscles[m].level !== null);
+  const missing = MUSCLE_ORDER.filter(m => R.muscles[m].level === null);
+  const ov = R.overall;
+  const ovInfo = ov !== null ? levelInfo(ov) : null;
+  const legend = LEVELS.map(l => `<span><i style="background:${l.color}"></i>${l.short}</span>`).join('') + '<span><i class="hatch"></i>Brak danych</span>';
+  const testBtn = id => S.active
+    ? `<button class="btn sm" data-action="add-to-active" data-id="${id}">${ICON.plus} Dodaj do treningu</button>`
+    : `<button class="btn sm" data-action="start-with" data-id="${id}">Zacznij z tym ćwiczeniem</button>`;
+  const rows = [...known.sort((a, b) => R.muscles[b].level - R.muscles[a].level), ...missing].map(m => {
+    const r = R.muscles[m];
+    if (r.level === null) {
+      const t = exById(TEST_EXERCISE[m]);
+      return `<div class="item" style="display:block">
+        <div class="mrow"><span class="sw hatch"></span><div><b>${MUSCLES[m]}</b><div class="small muted">Brak danych</div></div><span class="mscore muted">–</span></div>
+        <div class="nodata-hint">Wykonaj np. <b>${esc(t.name)}</b> i zapisz trening, żeby ocenić tę partię.</div>
+        <div style="margin-top:8px">${testBtn(t.id)}</div></div>`;
+    }
+    const info = levelInfo(r.level), sc = levelScore(r.level);
+    return `<button class="item" style="display:block" data-action="muscle-detail" data-m="${m}">
+      <div class="mrow"><span class="sw" style="background:${info.color}"></span>
+        <div class="grow"><b>${MUSCLES[m]}</b> <span class="small muted">· ${info.short}</span>
+          ${r.basis === 'secondary' ? '<div class="tiny">szacunek z ćwiczeń pomocniczych</div>' : ''}${r.stale ? '<div class="tiny">dane sprzed ponad 90 dni</div>' : ''}</div>
+        <span class="mscore">${sc}</span></div>
+      <div class="mbar"><i style="width:${sc}%;background:${info.color}"></i></div></button>`;
+  }).join('');
+  const weak = known.filter(m => R.muscles[m].basis === 'primary').sort((a, b) => R.muscles[a].level - R.muscles[b].level).slice(0, 3);
+
+  return `<div class="view">
+    <div class="card">
+      ${ov !== null ? `
+        <div class="row" style="align-items:flex-end"><div class="score-big">${levelScore(ov)}<span class="muted" style="font-size:18px">/100</span></div>
+          <div class="grow" style="text-align:right"><span class="badge" style="background:${ovInfo.color}22;color:${ovInfo.color}">● ${ovInfo.name}</span></div></div>
+        <div class="small muted" style="margin-top:6px">Ogólnie jesteś <b style="color:var(--text)">${compareText(ov)}</b>.</div>
+        <div class="score-track"><div class="fill" style="width:${levelScore(ov)}%;background:${ovInfo.color}"></div>
+          <div class="avg" style="left:20%;width:20%"></div></div>
+        <div class="avg-l"><span style="left:30%">przeciętna osoba</span></div>
+        <div class="tiny">Ocena ${known.length} z ${MUSCLE_ORDER.length} partii mięśniowych. Przeciętna osoba to ok. 20–40 pkt.</div>`
+      : `<h3>Jak bardzo wytrenowane jest Twoje ciało?</h3>
+        <div class="small muted" style="margin-top:6px">Zapisz treningi z ćwiczeniami siłowymi, a każda partia mięśniowa dostanie ocenę w porównaniu z przeciętną osobą. Szare partie to te, o których jeszcze nic nie wiemy.</div>`}
+    </div>
+
+    ${!bw ? `<div class="card nudge">
+      <b>Podaj swoją wagę</b>
+      <div class="small muted" style="margin:4px 0 10px">Siłę porównuje się względem masy ciała – bez wagi nie ocenię ćwiczeń z ciężarem${R.needsWeight ? ' (masz już takie w historii)' : ''}.</div>
+      <form class="row" onsubmit="return false"><input class="input grow" name="weight" inputmode="decimal" placeholder="Waga (kg)" aria-label="Waga w kg">
+      <button class="btn primary" data-action="body-add">Zapisz</button></form></div>` : ''}
+
+    <div class="card">
+      <div class="card-h"><h3>Mapa wytrenowania</h3><span class="tiny">dotknij partii</span></div>
+      ${bodyMap([], [], { colors })}
+      <div class="lvl-legend">${legend}</div>
+    </div>
+
+    ${weak.length >= 2 ? `<div class="card"><h3 style="margin-bottom:6px">🎯 Najsłabsze partie</h3>
+      <div class="small muted">Warto dołożyć im serii: ${weak.map(m => `<b style="color:var(--text)">${MUSCLES[m]}</b>`).join(', ')}.</div></div>` : ''}
+
+    <div class="card flat"><div class="card-h" style="padding:16px 16px 0"><h3>Partie mięśniowe</h3><span class="tiny">0–100 pkt</span></div>
+      <div class="list">${rows}</div></div>
+
+    <p class="tiny">Ocena opiera się na Twoich najlepszych wynikach z ostatnich 90 dni (szacowany ciężar maksymalny względem masy ciała, powtórzenia lub czas)
+      i typowych normach siłowych dla ${S.settings.profile.sex === 'f' ? 'kobiet' : 'mężczyzn'} – płeć zmienisz w ustawieniach. Poziomy: przeciętna nietrenująca osoba → kilka miesięcy treningu → 1–2 lata → zaawansowany → elita.
+      To przybliżenie, nie badanie. Przy hantlach wpisuj ciężar jednej hantli.</p>
+  </div>`;
+}
+
+function muscleDetail(m) {
+  const R = levelsNow(), r = R.muscles[m], bw = latestWeight();
+  if (r.level === null) {
+    const t = exById(TEST_EXERCISE[m]);
+    return openSheet(`${sheetHead(MUSCLES[m])}<div class="stack">
+      <div class="card">${bodyMap([m], [])}</div>
+      <div class="small">Brak danych dla tej partii. Wykonaj np. <b>${esc(t.name)}</b> i zapisz trening.</div>
+      ${S.active ? `<button class="btn primary block" data-action="add-to-active" data-id="${t.id}">${ICON.plus} Dodaj do treningu</button>`
+        : `<button class="btn primary block" data-action="start-with" data-id="${t.id}">Zacznij trening z tym ćwiczeniem</button>`}</div>`);
+  }
+  const info = levelInfo(r.level), sc = levelScore(r.level);
+  const list = (r.basis === 'primary' ? r.prim : r.sec);
+  const others = r.basis === 'primary' ? r.sec : [];
+  const exCard = x => {
+    const t = perfText(x, bw), li = levelInfo(x.level);
+    return `<div class="card"><div class="row"><b class="grow">${esc(x.e.name)}</b><span class="badge" style="color:${li.color}">● ${li.short}</span></div>
+      <div class="small" style="margin-top:6px">${t.val}${t.times}</div>
+      <div class="tiny">Najlepsza seria: ${x.std.k === 'time' ? x.reps + ' s' : (x.kg ? fmt(x.kg) + ' kg × ' : '') + x.reps + (x.std.k === 'time' ? '' : ' powt.')} · ${fmtDate(x.date, { day: 'numeric', month: 'short', year: 'numeric' })}${x.stale ? ' (ponad 90 dni temu)' : ''}</div>
+      <div class="tiny">Przeciętna osoba: ok. ${t.avg}</div>
+      ${t.next ? `<div class="small" style="margin-top:6px;color:var(--accent-2)">${t.next}</div>` : '<div class="small" style="margin-top:6px;color:var(--good)">Poziom elitarny 🏆</div>'}</div>`;
+  };
+  openSheet(`${sheetHead(MUSCLES[m])}
+    <div class="stack">
+      <div class="card">${bodyMap([], [], { colors: { [m]: info.color } }).replace(/fill:url\(#nodata-hatch\)/g, 'fill:#3d4453')}</div>
+      <div class="row" style="align-items:flex-end"><div class="score-big">${sc}<span class="muted" style="font-size:18px">/100</span></div>
+        <div class="grow" style="text-align:right"><span class="badge" style="color:${info.color}">● ${info.name}</span></div></div>
+      <div class="small muted">Ta partia jest <b style="color:var(--text)">${compareText(r.level)}</b>.
+        ${r.basis === 'secondary' ? 'Ocena pochodzi tylko z ćwiczeń, w których ta partia pomaga – wykonaj ćwiczenie dla niej (np. ' + esc(exById(TEST_EXERCISE[m]).name) + '), żeby wynik był dokładniejszy.' : ''}</div>
+      <div class="kv"><div><div class="v">${fmt(r.weekSets, 1)}</div><div class="l">serie w ostatnich 7 dniach</div></div>
+        <div><div class="v">${list.length + others.length}</div><div class="l">ocenionych ćwiczeń</div></div></div>
+      <h3>${r.basis === 'primary' ? 'Ćwiczenia główne' : 'Ćwiczenia pomocnicze'}</h3>
+      ${list.map(exCard).join('')}
+      ${others.length ? `<h3>Pomagają też</h3>${others.map(exCard).join('')}` : ''}
+    </div>`);
+}
+
+/* =========================================================================
    KALKULATORY
    ========================================================================= */
 function viewTools() {
@@ -1034,6 +1174,7 @@ const actions = {
 
   // biblioteka
   'ex-info': el => exerciseInfo(el.dataset.id),
+  'muscle-detail': el => muscleDetail(el.dataset.m),
   'lib-cat': el => { ui.libCat = el.dataset.cat; render(); },
   'lib-muscle': el => { ui.libMuscle = el.dataset.m || null; if (el.dataset.clear) ui.libQuery = ''; render(); },
   'custom-new': el => customExerciseForm({ name: el.dataset.name || '', muscle: ui.libMuscle }),
@@ -1078,6 +1219,8 @@ const actions = {
 };
 
 document.addEventListener('click', e => {
+  const lv = e.target.closest('.view .bodymap.leveled [data-muscle]');
+  if (lv) { muscleDetail(lv.dataset.muscle); return; }
   const m = e.target.closest('.bodymap.interactive [data-muscle]');
   if (m) { ui.libMuscle = ui.libMuscle === m.dataset.muscle ? null : m.dataset.muscle; render(); return; }
   const el = e.target.closest('[data-action]');

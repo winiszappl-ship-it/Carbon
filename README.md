@@ -5,8 +5,9 @@ Aplikacja webowa (PWA) do zapisywania treningów siłowych i śledzenia postęp�
 ## Funkcje
 
 - **Trening**: start z pustego treningu, z szablonu (FBW, Push/Pull/Legs, Góra/Dół) albo przez powtórzenie poprzedniego. Przy każdej serii widać wynik z ostatniego razu. Seria odhaczona z pustymi polami przejmuje poprzednie wartości. Po każdej serii startuje timer przerwy z dźwiękiem i wibracją. Własne szablony.
+- **Forma**: mapa ciała, na której każda partia mięśniowa ma kolor zależny od poziomu wytrenowania w porównaniu z przeciętną osobą (od „poniżej przeciętnej” do „elity”, w skali 0–100 pkt). Wynik liczony jest z najlepszych wyników z ostatnich 90 dni względem masy ciała i płci, według przybliżonych norm siłowych. Partie bez danych są szare i zakreskowane, z podpowiedzią, jakie ćwiczenie wykonać i zapisać. Po dotknięciu partii widać, z jakich ćwiczeń pochodzi ocena, ile wynosi wynik przeciętnej osoby i ile brakuje do kolejnego poziomu.
 - **Postęp**: liczba treningów w tygodniu, seria tygodni z rzędu, wykres szacowanego 1RM, maksymalnego ciężaru i objętości dla każdego ćwiczenia, rekordy (PR) wykrywane po treningu, historia, masa ciała i obwód pasa.
-- **Biblioteka ćwiczeń**: 54 ćwiczenia z mapą mięśni (przód i tył, główne i pomocnicze partie) oraz wskazówkami do techniki.
+- **Biblioteka ćwiczeń**: 55 ćwiczenia z mapą mięśni (przód i tył, główne i pomocnicze partie) oraz wskazówkami do techniki.
 - **Wyszukiwarka ćwiczeń** po nazwie, partii mięśniowej (także potocznie: „klata”, „pośladki”, „tył uda”, „nogi”) i sprzęcie. Nie trzeba wpisywać polskich znaków, a pasujące fragmenty są podświetlone. Można też filtrować, dotykając mięśnia na sylwetce lub wybierając go z listy. Ta sama wyszukiwarka działa przy dodawaniu ćwiczenia do treningu.
 - **Własne ćwiczenia**: nazwa, kategoria, rodzaj (ciężar, masa ciała, na czas), sprzęt, mięśnie główne i pomocnicze zaznaczane na sylwetce oraz opis. Można je edytować i usuwać, tworzyć prosto z treningu, gdy wyszukiwarka nic nie znajdzie, albo jako własną wersję ćwiczenia z biblioteki.
 - **Cytaty motywacyjne**: cytat dnia na ekranie startowym, inny po skończonym treningu i w każdym przypomnieniu.
@@ -35,6 +36,7 @@ js/data.js              ćwiczenia, cytaty, szablony
 js/body.js              mapa mięśni (SVG)
 js/charts.js            wykresy (canvas)
 js/calc.js              kalkulatory
+js/level.js             normy siłowe i ocena poziomu partii mięśniowych
 sw.js                   service worker (offline + przypomnienia w tle)
 manifest.webmanifest    manifest PWA
 ```

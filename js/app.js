@@ -20,6 +20,7 @@ const defaults = () => ({
     profile: { sex: 'm', age: '', height: '' },
     reminders: { enabled: false, days: [1, 3, 5], time: '18:00', inactivity: 3 },
     lastNotified: null,
+    keepAwake: true,
     goal: 'athletic',
     customGoal: null,
   },
@@ -40,14 +41,18 @@ function merge(base, data) {
   out.settings.reminders = { ...base.settings.reminders, ...(data.settings?.reminders || {}) };
   return out;
 }
-let saveT;
+let saveT = null;
+function writeNow() {
+  clearTimeout(saveT); saveT = null;
+  try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { memoryStore = JSON.parse(JSON.stringify(S)); }
+  syncSWConfig();
+}
 function save() {
   clearTimeout(saveT);
-  saveT = setTimeout(() => {
-    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { memoryStore = JSON.parse(JSON.stringify(S)); }
-    syncSWConfig();
-  }, 150);
+  saveT = setTimeout(writeNow, 150);
 }
+/** Zapisuje od razu, jeśli czeka zapis (np. gdy aplikacja jest chowana lub zamykana). */
+const flushSave = () => { if (saveT) writeNow(); };
 let S = load();
 
 /* =========================================================================
@@ -150,10 +155,24 @@ let tab = 'start';
 const ui = { libCat: 'Wszystkie', libMuscle: null, libQuery: '', progEx: null, progMetric: null, quote: null };
 const TITLES = { start: 'Carbon', workout: 'Trening', body: 'Twoja forma', progress: 'Postęp', library: 'Ćwiczenia', tools: 'Kalkulatory', settings: 'Ustawienia' };
 
-function go(t) {
+const tabStack = [];          // poprzednie zakładki (do przycisku wstecz)
+const scrollMem = {};         // pozycja przewinięcia każdej zakładki
+const ROOT = 'start';
+const TABS = ['start', 'workout', 'progress', 'body', 'library', 'tools', 'settings'];
+
+/** Przejście do zakładki. back=true – powrót przyciskiem wstecz (bez dokładania do stosu). */
+function go(t, { back = false } = {}) {
+  if (!TABS.includes(t)) t = ROOT;
+  if (t === tab && !back) { render(); window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  scrollMem[tab] = window.scrollY;
+  if (!back) {
+    if (t === ROOT) tabStack.length = 0;
+    else { const i = tabStack.indexOf(t); if (i !== -1) tabStack.splice(i); tabStack.push(tab); }
+  }
   tab = t;
+  try { sessionStorage.setItem('carbon.tab', t); } catch { /* prywatny tryb */ }
   render();
-  window.scrollTo({ top: 0 });
+  window.scrollTo({ top: back ? scrollMem[t] || 0 : 0 });
 }
 
 function render() {
@@ -165,6 +184,7 @@ function render() {
   app.innerHTML = views[tab]();
   after[tab]?.();
   tick();
+  syncWakeLock();
 }
 const after = {};
 
@@ -187,18 +207,49 @@ function openSheet(html, onMount) {
   sheet.setAttribute('role', 'dialog');
   sheet.innerHTML = `<div class="grab"></div>${html}`;
   document.body.append(scrim, sheet);
-  document.body.style.overflow = 'hidden';
   requestAnimationFrame(() => { scrim.classList.add('on'); sheet.classList.add('on'); });
+  enableSwipeClose(sheet, scrim);
   onMount?.(sheet);
   return sheet;
+}
+const sheetOpen = () => !!document.querySelector('.sheet.on, .sheet:not(.closing)');
+
+/** Zamykanie arkusza przeciągnięciem w dół (za uchwyt lub nagłówek, albo z góry przewiniętej treści). */
+function enableSwipeClose(sheet, scrim) {
+  let y0 = null, t0 = 0, dy = 0, dragging = false;
+  sheet.addEventListener('touchstart', e => {
+    const fromHead = e.target.closest('.grab, .sheet-h');
+    if (!fromHead && sheet.scrollTop > 0) return;
+    if (e.target.closest('input, textarea, select, [type="range"]')) return;
+    y0 = e.touches[0].clientY; t0 = Date.now(); dy = 0; dragging = false;
+  }, { passive: true });
+  sheet.addEventListener('touchmove', e => {
+    if (y0 === null) return;
+    dy = e.touches[0].clientY - y0;
+    if (!dragging && dy > 8 && sheet.scrollTop <= 0) dragging = true;
+    if (!dragging) { if (dy < 0) y0 = null; return; }
+    e.preventDefault();
+    sheet.style.transition = 'none';
+    sheet.style.transform = `translateY(${Math.max(0, dy)}px)`;
+    scrim.style.opacity = String(Math.max(0, 1 - dy / 400));
+  }, { passive: false });
+  sheet.addEventListener('touchend', () => {
+    if (y0 === null) return;
+    y0 = null;
+    if (!dragging) return;
+    const v = dy / Math.max(1, Date.now() - t0);
+    sheet.style.transition = ''; scrim.style.opacity = '';
+    if (dy > 110 || v > 0.6) { sheet.style.transform = ''; closeSheet(); }
+    else sheet.style.transform = '';
+  });
 }
 function closeSheet(instant) {
   document.querySelectorAll('.scrim, .sheet').forEach(el => {
     if (instant) return el.remove();
     el.classList.remove('on');
+    el.classList.add('closing');
     setTimeout(() => el.remove(), 300);
   });
-  document.body.style.overflow = '';
 }
 const sheetHead = title => `<div class="sheet-h"><h2>${title}</h2><button class="btn icon ghost" data-action="close-sheet" aria-label="Zamknij">${ICON.x}</button></div>`;
 
@@ -292,7 +343,7 @@ function newEntry(exId) {
 function startWorkout(name, exIds = []) {
   if (S.active) return toast('Masz już trwający trening');
   S.active = { id: uid(), name, start: Date.now(), exercises: exIds.map(newEntry), restEnd: null, restTotal: 0 };
-  save();
+  save(); flushSave();
   go('workout');
 }
 
@@ -369,6 +420,8 @@ function finishWorkout() {
   S.active = null;
   stopRest();
   save();
+  flushSave();
+  askPersistentStorage();
   go('start');
   const q = randomQuote();
   openSheet(`${sheetHead('Trening zapisany! 🎉')}
@@ -1121,6 +1174,8 @@ function viewSettings() {
         <label class="field">Cel tygodniowy<select class="input" data-set="weeklyGoal" data-num>
           ${[1, 2, 3, 4, 5, 6, 7].map(n => `<option value="${n}"${st.weeklyGoal === n ? ' selected' : ''}>${n} ${plural(n, 'trening', 'treningi', 'treningów')}</option>`).join('')}</select></label>
       </div>
+      <div class="row" style="margin-top:14px"><div class="grow"><b class="small">Nie wygaszaj ekranu podczas treningu</b><div class="tiny">Telefon nie zablokuje się w trakcie serii i przerw.</div></div>
+        <label class="switch"><input type="checkbox" data-set="keepAwake" ${st.keepAwake !== false ? 'checked' : ''} aria-label="Nie wygaszaj ekranu"><span></span></label></div>
     </div>
 
     <div class="card">
@@ -1234,7 +1289,7 @@ function makeICS() {
    Zdarzenia
    ========================================================================= */
 const actions = {
-  'tab': el => { closeSheet(); go(el.dataset.tab); },
+  'tab': el => { if (sheetOpen()) closeSheet(); go(el.dataset.tab); },
   'close-sheet': () => closeSheet(),
   'next-quote': () => {
     let q; do q = randomQuote(); while (QUOTES.length > 1 && q === (ui.quote || dailyQuote()));
@@ -1419,8 +1474,84 @@ function importFile(file) {
 /* =========================================================================
    Start aplikacji
    ========================================================================= */
+/* ---------- przycisk „wstecz” (Android, gest cofania, przeglądarka) ----------
+   Utrzymujemy jeden dodatkowy wpis historii („pułapkę”). Cofnięcie zdejmuje go,
+   a aplikacja sama decyduje, co zrobić: zamknąć okno, wrócić do poprzedniej
+   zakładki albo – na ekranie Start – poprosić o drugie naciśnięcie przed wyjściem. */
+const TRAP = { carbon: 'trap' };
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; // przewijanie przywraca sama aplikacja
+let exitArmed = null;
+function armTrap() {
+  if (history.state?.carbon !== 'trap') history.pushState(TRAP, '');
+}
+function handleBack() {
+  if (document.querySelector('.sheet:not(.closing)')) { closeSheet(); return true; }
+  if (tabStack.length) { go(tabStack.pop(), { back: true }); return true; }
+  if (tab !== ROOT) { go(ROOT, { back: true }); return true; }
+  return false;
+}
+window.addEventListener('popstate', () => {
+  if (exitArmed) { clearTimeout(exitArmed); exitArmed = null; flushSave(); history.back(); return; } // drugie „wstecz” – wyjście
+  if (handleBack()) { armTrap(); return; }
+  flushSave();
+  toast('Naciśnij wstecz jeszcze raz, aby wyjść');
+  exitArmed = setTimeout(() => { exitArmed = null; armTrap(); }, 2000);
+});
+// Chrome pomija wpisy historii dodane bez interakcji użytkownika – dlatego „pułapka”
+// jest zakładana (i odnawiana) przy dotknięciu ekranu lub klawiszu.
+['pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, () => { if (!exitArmed) armTrap(); }, { capture: true, passive: true }));
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.querySelector('.sheet:not(.closing)')) { e.preventDefault(); closeSheet(); }
+});
+
+/* ---------- zapis przy chowaniu / zamykaniu aplikacji ---------- */
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushSave(); else syncWakeLock(); });
+window.addEventListener('pagehide', flushSave);
+window.addEventListener('beforeunload', flushSave);
+
+/* ---------- ekran nie gaśnie w trakcie treningu ---------- */
+let wakeLock = null;
+async function syncWakeLock() {
+  const want = !!S.active && S.settings.keepAwake !== false && !document.hidden;
+  try {
+    if (want && !wakeLock && 'wakeLock' in navigator) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    } else if (!want && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch { wakeLock = null; }
+}
+
+/* ---------- trwałe miejsce na dane (przeglądarka nie usunie ich przy braku miejsca) ---------- */
+async function askPersistentStorage() {
+  try { if (navigator.storage?.persist && !(await navigator.storage.persisted())) await navigator.storage.persist(); } catch { /* brak obsługi */ }
+}
+
+/* ---------- aktualizacje aplikacji ---------- */
+function showUpdateBanner() {
+  if ($('#updBanner')) return;
+  const b = document.createElement('button');
+  b.id = 'updBanner'; b.className = 'upd-banner';
+  b.innerHTML = '✨ Nowa wersja aplikacji jest gotowa – <b>dotknij, aby odświeżyć</b>';
+  b.onclick = () => { flushSave(); location.reload(); };
+  document.body.append(b);
+}
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('sw.js').then(() => { syncSWConfig(); registerBackground(); }).catch(() => {});
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    syncSWConfig(); registerBackground();
+    setInterval(() => reg.update().catch(() => {}), 60 * 60 * 1000);
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) showUpdateBanner(); });
+}
+
+/* ---------- pierwsze uruchomienie ---------- */
+{
+  const params = new URLSearchParams(location.search);
+  let start = params.get('tab');
+  if (!start) { try { start = sessionStorage.getItem('carbon.tab'); } catch { /* brak */ } }
+  if (start && TABS.includes(start) && start !== ROOT) { tab = start; tabStack.push(ROOT); }
+  history.replaceState({ carbon: 'base' }, '', location.pathname); // czysty adres (bez ?tab=)
 }
 render();
+syncWakeLock();
 setTimeout(checkReminders, 1500);

@@ -3,12 +3,18 @@
   "short_name": "Carbon",
   "description": "Zapis treningów, progres, przypomnienia, biblioteka ćwiczeń i kalkulatory.",
   "lang": "pl",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#0e1015",
   "theme_color": "#0e1015",
+  "shortcuts": [
+    { "name": "Rozpocznij trening", "short_name": "Trening", "url": "./?tab=workout", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Twoja forma", "short_name": "Forma", "url": "./?tab=body", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Postęp", "url": "./?tab=progress", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ],
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },

@@ -16,6 +16,14 @@ Aplikacja webowa (PWA) do zapisywania treningów siłowych i śledzenia postęp�
 - **Przypomnienia**: wybrane dni i godzina oraz przypomnienie po X dniach bez treningu. Działają jako powiadomienia systemowe (gdy aplikacja jest otwarta lub działa w tle) albo jako eksport cyklicznego wydarzenia z alarmem do kalendarza (`.ics`). Ten drugi sposób działa zawsze.
 - **Kalkulatory**: BMI ze zdrowym zakresem wagi, BMR/TDEE (Mifflin-St Jeor), makroskładniki, 1RM z tabelą procentową, tkanka tłuszczowa (US Navy) z FFMI, nawodnienie, talerze na sztangę.
 - Kopia zapasowa: eksport i import do pliku JSON.
+- **Działanie jak aplikacja natywna**:
+  - przycisk „wstecz” najpierw zamyka okienko, potem wraca do poprzedniej zakładki z zachowaną pozycją przewinięcia, a na ekranie Start prosi o drugie naciśnięcie przed wyjściem;
+  - okienka można zamknąć przeciągnięciem w dół albo klawiszem Esc;
+  - po odświeżeniu aplikacja wraca do tej samej zakładki;
+  - dane zapisują się natychmiast, gdy aplikacja jest chowana lub zamykana;
+  - ekran nie gaśnie w trakcie treningu (można to wyłączyć);
+  - aplikacja prosi o trwałe miejsce na dane i pokazuje komunikat o dostępnej nowej wersji;
+  - skróty na ikonie aplikacji: Trening, Forma, Postęp.
 
 ## Uruchomienie
 

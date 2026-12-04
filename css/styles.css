@@ -27,7 +27,9 @@ body {
   overscroll-behavior-y: none;
 }
 button, input, select, textarea { font: inherit; color: inherit; }
-button { cursor: pointer; }
+button { cursor: pointer; touch-action: manipulation; -webkit-touch-callout: none; }
+a, label, .tabbar, .chip, img { -webkit-touch-callout: none; }
+html { -webkit-text-size-adjust: 100%; }
 h1, h2, h3 { margin: 0; line-height: 1.2; }
 h2 { font-size: 18px; }
 h3 { font-size: 15px; }
@@ -298,7 +300,7 @@ table.t th { color: var(--text-3); font-size: 12px; font-weight: 600; border-top
 .scale-l span:first-child { transform: none; } .scale-l span:last-child { transform: translateX(-100%); }
 
 /* ---------- sheet (modal) ---------- */
-.scrim { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .55); opacity: 0; transition: opacity .2s; }
+.scrim { position: fixed; inset: 0; z-index: 50; touch-action: none; background: rgba(0, 0, 0, .55); opacity: 0; transition: opacity .2s; }
 .scrim.on { opacity: 1; }
 .sheet {
   position: fixed; z-index: 51; left: 0; right: 0; bottom: 0;
@@ -309,7 +311,7 @@ table.t th { color: var(--text-3); font-size: 12px; font-weight: 600; border-top
   transform: translateY(100%); transition: transform .32s cubic-bezier(.2, .8, .2, 1);
 }
 .sheet.on { transform: translateY(0); }
-.sheet .grab { width: 40px; height: 5px; border-radius: 99px; background: var(--surface-3); margin: 4px auto 12px; }
+.sheet .grab { width: 40px; height: 5px; border-radius: 99px; background: var(--surface-3); margin: 0 auto 8px; box-sizing: content-box; padding: 6px 30px; background-clip: content-box; touch-action: none; }
 .sheet-h { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; position: sticky; top: -8px; background: var(--surface); padding: 6px 0; z-index: 2; }
 .sheet-h h2 { flex: 1; }
 
@@ -369,3 +371,10 @@ table.t th { color: var(--text-3); font-size: 12px; font-weight: 600; border-top
 .checks .have { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--text-3); }
 .goal-opt { display: flex; gap: 12px; align-items: center; text-align: left; width: 100%; color: inherit; }
 .goal-opt.on { border-color: var(--good); }
+
+.upd-banner {
+  position: fixed; z-index: 70; left: 12px; right: 12px; top: calc(10px + var(--safe-t));
+  max-width: 656px; margin: 0 auto; padding: 12px 14px; border-radius: 14px;
+  background: #22301f; border: 1px solid #3d6b3a; color: var(--text); font-size: 14px; text-align: left;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
+}

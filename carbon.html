@@ -395,6 +395,15 @@ table.t th { color: var(--text-3); font-size: 12px; font-weight: 600; border-top
   box-shadow: 0 10px 30px rgba(0, 0, 0, .45);
 }
 
+/* wcześniejszy trening / edycja */
+.past-bar { display: grid; gap: 8px; border-color: #3a3f4d; }
+.past-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, .9fr); gap: 8px; }
+.past-row .input { min-width: 0; padding-left: 10px; padding-right: 8px; }
+.past-dur { position: relative; display: block; }
+.past-dur .input { width: 100%; padding-right: 34px; }
+.past-dur span { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 12px; color: var(--text-2); pointer-events: none; }
+[data-weekmap] .bodymap [data-muscle] { cursor: pointer; }
+
 </style>
 </head>
 <body>
@@ -1830,7 +1839,9 @@ function viewStart() {
     <div class="card quote"><div class="mark">”</div>${quoteHTML(q)}
       <div class="row" style="margin-top:12px"><button class="btn sm ghost" data-action="next-quote">↻ Inny cytat</button></div></div>
     ${S.active
-      ? `<button class="btn primary big block" data-action="tab" data-tab="workout">▶ Wróć do treningu · <span class="timer" style="color:#fff" data-elapsed></span></button>`
+      ? (S.active.past
+        ? `<button class="btn primary big block" data-action="tab" data-tab="workout">📅 Wróć do ${S.active.editId ? 'edycji' : 'dodawania'} treningu</button>`
+        : `<button class="btn primary big block" data-action="tab" data-tab="workout">▶ Wróć do treningu · <span class="timer" style="color:#fff" data-elapsed></span></button>`)
       : `<button class="btn primary big block" data-action="tab" data-tab="workout">💪 Zacznij trening</button>`}
     ${nudge}
     <div class="card">
@@ -1838,7 +1849,9 @@ function viewStart() {
       <div class="goal-bar" style="margin-bottom:14px"><i style="width:${Math.min(100, (wc / goal) * 100)}%"></i></div>
       <div class="week">${dots}</div>
       ${wc >= goal ? '<div class="small" style="margin-top:12px;color:var(--good)">🎯 Cel tygodniowy osiągnięty. Świetna robota!</div>' : ''}
+      <button class="btn sm ghost block" style="margin-top:10px" data-action="past-new">📅 Dodaj wcześniejszy trening</button>
     </div>
+    ${weekMuscleCard()}
     <div class="stats">
       <div class="stat"><div class="v">${S.workouts.length}</div><div class="l">wszystkich treningów</div></div>
       <div class="stat"><div class="v">${weekStreak()} 🔥</div><div class="l">${plural(weekStreak(), 'tydzień', 'tygodnie', 'tygodni')} z rzędu</div></div>
@@ -1849,6 +1862,134 @@ function viewStart() {
       <span class="chev">${ICON.chev}</span></button></div></div>` : ''}
     ${!S.settings.reminders.enabled ? `<button class="card row" style="text-align:left;width:100%;color:inherit" data-action="tab" data-tab="settings"><div style="font-size:26px">🔔</div><div class="grow"><b>Włącz przypomnienia</b><div class="small muted">Wybierz dni i godzinę – przypomnimy Ci o treningu.</div></div><span class="chev">${ICON.chev}</span></button>` : ''}
   </div>`;
+}
+
+/* ---------- mięśnie trenowane w tym tygodniu ---------- */
+// Seria ćwiczenia liczy się w całości dla mięśni głównych i w połowie dla pomocniczych.
+const WEEK_ZONES = [
+  { max: 4, name: 'Lekko', color: '#7a3b2c', range: '< 4 serie' },
+  { max: 10, name: 'Umiarkowanie', color: '#b8482f', range: '4–9 serii' },
+  { max: 20.5, name: 'Optymalnie', color: '#f0562f', range: '10–20 serii' },
+  { max: Infinity, name: 'Bardzo dużo', color: '#ff9a6e', range: '> 20 serii' },
+];
+const UNTRAINED = '#3d4453';
+const weekZone = sets => (sets > 0 ? WEEK_ZONES.find(z => sets < z.max) : null);
+
+function weeklyMuscleSets(now = Date.now()) {
+  const from = weekStart(now).getTime();
+  const out = Object.fromEntries(Object.keys(MUSCLES).map(m => [m, { sets: 0, ex: {} }]));
+  S.workouts.filter(w => w.start >= from && w.start <= now + DAY).forEach(w => w.exercises.forEach(ex => {
+    const n = doneSets(ex).length;
+    if (!n) return;
+    const e = exById(ex.exId);
+    const add = (m, k) => {
+      if (!out[m]) return;
+      out[m].sets += n * k;
+      const x = out[m].ex[e.id] || (out[m].ex[e.id] = { name: e.name, sets: 0, role: k === 1 ? 'główne' : 'pomocnicze' });
+      x.sets += n;
+    };
+    (e.p || []).forEach(m => add(m, 1));
+    (e.s || []).filter(m => !(e.p || []).includes(m)).forEach(m => add(m, 0.5));
+  }));
+  return out;
+}
+
+function weekMuscleCard() {
+  const W = weeklyMuscleSets();
+  const colors = Object.fromEntries(Object.keys(MUSCLES).map(m => [m, weekZone(W[m].sets)?.color || UNTRAINED]));
+  const trained = MUSCLE_ORDER.filter(m => W[m].sets > 0);
+  const missing = MUSCLE_ORDER.filter(m => !(W[m].sets > 0));
+  const summary = !trained.length
+    ? '<div class="small muted" style="margin-top:10px;text-align:center">W tym tygodniu nie ma jeszcze zapisanych serii. Zrób trening i zapisz go, a mięśnie się podświetlą.</div>'
+    : `<div class="small muted" style="margin-top:10px">${missing.length
+      ? `Jeszcze nie ćwiczone: ${missing.slice(0, 6).map(m => esc(MUSCLES[m])).join(', ')}${missing.length > 6 ? ` i ${missing.length - 6} ${plural(missing.length - 6, 'inna', 'inne', 'innych')}` : ''}.`
+      : '💯 Wszystkie partie przećwiczone w tym tygodniu!'}</div>`;
+  return `<div class="card">
+    <div class="card-h"><h3>Mięśnie w tym tygodniu</h3><span class="muted small num">${trained.length} / ${MUSCLE_ORDER.length} partii</span></div>
+    <div data-weekmap>${bodyMap([], [], { colors })}</div>
+    <div class="lvl-legend"><span><i style="background:${UNTRAINED}"></i>Nie ćwiczone</span>${WEEK_ZONES.map(z => `<span><i style="background:${z.color}"></i>${z.name}</span>`).join('')}</div>
+    ${summary}
+    <div class="tiny" style="margin-top:6px;text-align:center">Dotknij partii, żeby zobaczyć serie i ćwiczenia.</div>
+  </div>`;
+}
+
+function weekMuscleDetail(m) {
+  const r = weeklyMuscleSets()[m];
+  const z = weekZone(r.sets);
+  const list = Object.values(r.ex).sort((a, b) => b.sets - a.sets);
+  const t = exById(TEST_EXERCISE[m]);
+  const advice = !z ? `Ta partia nie była jeszcze ćwiczona w tym tygodniu. Spróbuj np. <b>${esc(t.name)}</b>.`
+    : r.sets < 10 ? `Do zalecanego minimum (10 serii) brakuje ok. <b>${fmt(10 - r.sets)}</b> ${plural(Math.ceil(10 - r.sets), 'serii', 'serii', 'serii')}.`
+    : r.sets <= 20 ? 'Optymalna objętość dla wzrostu mięśni. Tak trzymaj! 💪'
+    : 'Bardzo duża objętość. Zadbaj o regenerację, żeby mięsień nadążał rosnąć.';
+  openSheet(`${sheetHead(MUSCLES[m])}
+    <div class="stack">
+      <div class="card">${bodyMap([], [], { colors: { [m]: z?.color || '#f0562f' } }).replace(/fill:url\(#nodata-hatch\)/g, `fill:${UNTRAINED}`)}</div>
+      <div class="row" style="align-items:flex-end"><div class="score-big">${fmt(r.sets)}<span class="muted" style="font-size:18px"> ${plural(Math.round(r.sets), 'seria', 'serie', 'serii')}</span></div>
+        <div class="grow" style="text-align:right">${z ? `<span class="badge" style="color:${z.color}">● ${z.name}</span>` : '<span class="badge">Nie ćwiczone</span>'}</div></div>
+      <div class="mbar" style="height:8px"><i style="width:${Math.min(100, r.sets / 25 * 100)}%;background:${z?.color || UNTRAINED}"></i><b class="tgt" style="left:40%"></b><b class="tgt" style="left:80%"></b></div>
+      <div class="tiny">Zalecane: 10–20 serii tygodniowo na partię (znaczniki na pasku). Seria ćwiczenia pomocniczego liczy się jako ½.</div>
+      <div class="small">${advice}</div>
+      ${list.length ? `<div class="card flat"><div class="list">${list.map(x => `<div class="item"><div class="grow"><div class="t">${esc(x.name)}</div><div class="small muted">mięśnie ${x.role}</div></div><b class="num">${x.sets} ${plural(x.sets, 'seria', 'serie', 'serii')}</b></div>`).join('')}</div></div>` : ''}
+      ${S.active ? `<button class="btn primary block" data-action="add-to-active" data-id="${t.id}">${ICON.plus} Dodaj ${esc(t.name)} do treningu</button>`
+        : `<button class="btn primary block" data-action="start-with" data-id="${t.id}">Zacznij trening: ${esc(t.name)}</button>`}
+    </div>`);
+}
+
+/* ---------- wcześniejszy trening (wpisywany po fakcie) ---------- */
+const hhmm = ts => { const d = new Date(ts); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const parseLocal = (date, time) => { const t = new Date(`${date}T${time || '12:00'}`).getTime(); return Number.isFinite(t) ? t : NaN; };
+
+function pastWorkoutForm(presetDate) {
+  if (S.active) { toast('Najpierw zakończ albo anuluj trwający trening'); return go('workout'); }
+  const tpls = [...S.templates, ...DEFAULT_TEMPLATES];
+  const recent = sorted().reverse().slice(0, 5);
+  const yesterday = dayKey(Date.now() - DAY);
+  openSheet(`${sheetHead('Wcześniejszy trening')}
+    <form class="stack" data-past-form>
+      <div class="small muted">Dodaj trening, który nie został zapisany na bieżąco. Serie wpiszesz tak samo jak w zwykłym treningu.</div>
+      <div class="grid2">
+        <label class="field"><span>Data</span><input class="input" type="date" name="date" required max="${dayKey()}" value="${presetDate || yesterday}"></label>
+        <label class="field"><span>Godzina</span><input class="input" type="time" name="time" required value="18:00"></label>
+      </div>
+      <label class="field"><span>Czas trwania (min)</span><input class="input" type="number" inputmode="numeric" name="dur" min="1" max="600" value="60" required></label>
+      <label class="field"><span>Nazwa (opcjonalnie)</span><input class="input" name="name" placeholder="np. Push, FBW A…" autocomplete="off"></label>
+      <label class="field"><span>Ćwiczenia</span><select class="input" name="tpl">
+        <option value="">Wybiorę sam</option>
+        <optgroup label="Szablony">${tpls.map(t => `<option value="t:${t.id}">${esc(t.name)}</option>`).join('')}</optgroup>
+        ${recent.length ? `<optgroup label="Jak w treningu">${recent.map(w => `<option value="w:${w.id}">${esc(w.name)} (${fmtDate(w.start, { day: 'numeric', month: 'short' })})</option>`).join('')}</optgroup>` : ''}
+      </select></label>
+      <button class="btn primary block" type="submit">Dalej – wpisz serie</button>
+    </form>`, sh => {
+    sh.querySelector('form').addEventListener('submit', e => {
+      e.preventDefault();
+      const f = new FormData(e.target);
+      const start = parseLocal(f.get('date'), f.get('time'));
+      if (!Number.isFinite(start)) return toast('Podaj poprawną datę');
+      if (start > Date.now()) return toast('Data treningu nie może być w przyszłości');
+      const dur = Math.min(600, Math.max(1, Math.round(num(f.get('dur')) || 60)));
+      const sel = String(f.get('tpl') || '');
+      let name = String(f.get('name') || '').trim(), ids = [];
+      if (sel.startsWith('t:')) { const t = tpls.find(x => x.id === sel.slice(2)); if (t) { ids = t.exercises; name ||= t.name; } }
+      if (sel.startsWith('w:')) { const w = S.workouts.find(x => x.id === sel.slice(2)); if (w) { ids = w.exercises.map(x => x.exId); name ||= w.name; } }
+      closeSheet(true);
+      startWorkout(name || `Trening ${fmtDate(start, { day: 'numeric', month: 'short' })}`, ids, { past: true, start, durationMin: dur });
+    });
+  });
+}
+
+function editWorkout(id) {
+  const w = S.workouts.find(x => x.id === id);
+  if (!w) return;
+  if (S.active) { closeSheet(); toast('Najpierw zakończ albo anuluj trwający trening'); return go('workout'); }
+  S.active = {
+    id: w.id, editId: w.id, past: true, name: w.name, start: w.start,
+    durationMin: Math.max(1, Math.round((w.end - w.start) / 60000)), restEnd: null, restTotal: 0,
+    exercises: w.exercises.map(ex => ({ exId: ex.exId, sets: ex.sets.map(s => ({ kg: num(s.kg) ? String(s.kg) : '', reps: String(s.reps ?? ''), done: true })) })),
+  };
+  save(); flushSave();
+  closeSheet(true);
+  go('workout');
 }
 
 /* =========================================================================
@@ -1863,6 +2004,7 @@ function viewWorkoutHome() {
   const recent = sorted().reverse().slice(0, 3);
   return `<div class="view">
     <button class="btn primary big block" data-action="start-empty">${ICON.plus} Pusty trening</button>
+    <button class="btn block" data-action="past-new">📅 Dodaj wcześniejszy trening</button>
     <div class="card flat">
       <div class="card-h" style="padding:16px 16px 0"><h3>Szablony</h3><span class="tiny">Zapisz własny po skończonym treningu</span></div>
       <div class="list">${tpls.map(t => `
@@ -1879,14 +2021,15 @@ function viewWorkoutHome() {
   </div>`;
 }
 
-function newEntry(exId) {
-  const prev = lastPerformance(exId);
+function newEntry(exId, beforeTs = S.active?.past ? S.active.start : Infinity) {
+  const prev = lastPerformance(exId, beforeTs);
   const n = prev ? Math.max(1, prev.sets.length) : 3;
   return { exId, sets: Array.from({ length: n }, () => ({ kg: '', reps: '', done: false })) };
 }
-function startWorkout(name, exIds = []) {
+function startWorkout(name, exIds = [], opts = {}) {
   if (S.active) return toast('Masz już trwający trening');
-  S.active = { id: uid(), name, start: Date.now(), exercises: exIds.map(newEntry), restEnd: null, restTotal: 0 };
+  S.active = { id: uid(), name, start: Date.now(), exercises: [], restEnd: null, restTotal: 0, ...opts };
+  S.active.exercises = exIds.map(id => newEntry(id));
   save(); flushSave();
   go('workout');
 }
@@ -1895,7 +2038,7 @@ function viewActive() {
   const A = S.active;
   const cards = A.exercises.map((ex, i) => {
     const e = exById(ex.exId);
-    const prev = lastPerformance(ex.exId);
+    const prev = lastPerformance(ex.exId, A.past ? A.start : Infinity);
     const t = e.type || 'w';
     const kgH = t === 'w' ? 'kg' : t === 'bw' ? '+kg' : '';
     const repH = t === 't' ? 'sek.' : 'powt.';
@@ -1925,26 +2068,41 @@ function viewActive() {
     </div>`;
   }).join('');
   return `<div class="view">
-    <div class="wk-head"><input class="input grow" data-bind="wk-name" value="${esc(A.name)}" aria-label="Nazwa treningu"><span class="timer" data-elapsed></span></div>
+    <div class="wk-head"><input class="input grow" data-bind="wk-name" value="${esc(A.name)}" aria-label="Nazwa treningu">${A.past ? '' : '<span class="timer" data-elapsed></span>'}</div>
+    ${A.past ? `<div class="card past-bar">
+      <div class="tiny">${A.editId ? '✏️ Edycja zapisanego treningu' : '📅 Trening z przeszłości'}</div>
+      <div class="past-row">
+        <input class="input" type="date" data-bind="past-date" max="${dayKey()}" value="${dayKey(A.start)}" aria-label="Data treningu">
+        <input class="input" type="time" data-bind="past-time" value="${hhmm(A.start)}" aria-label="Godzina rozpoczęcia">
+        <label class="past-dur"><input class="input" type="number" inputmode="numeric" min="1" max="600" data-bind="past-dur" value="${A.durationMin || 60}" aria-label="Czas trwania w minutach"><span>min</span></label>
+      </div>
+      <div class="tiny">Zapisują się serie z wpisanymi powtórzeniami (nie trzeba ich odhaczać). Serię usuniesz, dotykając jej numeru.</div>
+    </div>` : ''}
     ${cards || `<div class="card empty"><div class="big">🏋️</div>Dodaj pierwsze ćwiczenie, żeby zacząć zapisywać serie.</div>`}
     <button class="btn block" data-action="pick-exercise">${ICON.plus} Dodaj ćwiczenie</button>
-    <button class="btn primary big block" data-action="finish">Zakończ trening</button>
+    <button class="btn primary big block" data-action="finish">${A.editId ? 'Zapisz zmiany' : A.past ? 'Zapisz trening' : 'Zakończ trening'}</button>
     <div class="row"><button class="btn ghost sm grow" data-action="save-template-active">Zapisz jako szablon</button>
-    <button class="btn ghost sm danger grow" data-action="cancel-workout">Anuluj trening</button></div>
+    <button class="btn ghost sm danger grow" data-action="cancel-workout">${A.editId ? 'Odrzuć zmiany' : 'Anuluj trening'}</button></div>
   </div>`;
 }
 
 function finishWorkout() {
   const A = S.active;
   const exercises = A.exercises
-    .map(ex => ({ exId: ex.exId, sets: ex.sets.filter(s => s.done && num(s.reps) > 0).map(s => ({ kg: num(s.kg) || 0, reps: num(s.reps) })) }))
+    .map(ex => ({ exId: ex.exId, sets: ex.sets.filter(s => (s.done || A.past) && num(s.reps) > 0).map(s => ({ kg: num(s.kg) || 0, reps: num(s.reps) })) }))
     .filter(ex => ex.sets.length);
+  if (A.past) return finishPast(A, exercises);
   if (!exercises.length) {
     if (!confirm('Nie odhaczono żadnej serii. Zakończyć trening bez zapisywania?')) return;
     S.active = null; stopRest(); save(); render();
     return;
   }
   const w = { id: A.id, name: A.name.trim() || 'Trening', start: A.start, end: Date.now(), exercises };
+  doneSheet(w, prsFor(exercises));
+}
+
+/** Rekordy z tych ćwiczeń w porównaniu z wcześniejszą historią. */
+function prsFor(exercises) {
   // rekordy (w porównaniu z wcześniejszą historią)
   const prs = [];
   exercises.forEach(ex => {
@@ -1960,6 +2118,23 @@ function finishWorkout() {
     } else if (reps > before.reps && !(max > 0)) prs.push(`${e.name}: ${reps} ${e.type === 't' ? 's' : 'powt.'}`);
     else if (max > before.max) prs.push(`${e.name}: +${fmt(max)} kg`);
   });
+  return prs;
+}
+
+function finishPast(A, exercises) {
+  if (!Number.isFinite(A.start)) return toast('Podaj poprawną datę treningu');
+  if (A.start > Date.now()) return toast('Data treningu nie może być w przyszłości');
+  if (!exercises.length) return toast('Wpisz powtórzenia w co najmniej jednej serii');
+  const end = Math.max(A.start + 60000, Math.min(Date.now(), A.start + (A.durationMin || 60) * 60000));
+  const w = { id: A.editId || A.id, name: A.name.trim() || 'Trening', start: A.start, end, exercises };
+  if (A.editId) S.workouts = S.workouts.filter(x => x.id !== A.editId);
+  // rekordy tylko wtedy, gdy to najnowszy trening z tymi ćwiczeniami (porównanie z wcześniejszą historią)
+  const later = S.workouts.some(x => x.start > w.start);
+  doneSheet(w, later ? [] : prsFor(exercises), A.editId ? 'Zmiany zapisane ✔' : `Dodano trening z ${fmtDate(w.start, { day: 'numeric', month: 'long' })} ✔`);
+}
+
+function doneSheet(w, prs, title = 'Trening zapisany! 🎉') {
+  const exercises = w.exercises;
   S.workouts.push(w);
   S.active = null;
   stopRest();
@@ -1968,7 +2143,7 @@ function finishWorkout() {
   askPersistentStorage();
   go('start');
   const q = randomQuote();
-  openSheet(`${sheetHead('Trening zapisany! 🎉')}
+  openSheet(`${sheetHead(title)}
     <div class="stack">
       <div class="kv">
         <div><div class="v">${fmtDur(w.end - w.start)}</div><div class="l">czas</div></div>
@@ -1994,7 +2169,7 @@ function saveTemplate(name, exIds) {
 
 /* ---------- timer przerwy ---------- */
 function startRest(sec = S.settings.restSec) {
-  if (!S.active || !sec) return;
+  if (!S.active || S.active.past || !sec) return;
   S.active.restEnd = Date.now() + sec * 1000;
   S.active.restTotal = sec;
   save();
@@ -2022,8 +2197,9 @@ function beep() {
 
 function tick() {
   const A = S.active;
-  document.querySelectorAll('[data-elapsed]').forEach(el => { el.textContent = A ? clock(Date.now() - A.start) : ''; });
-  $('#topTimer').textContent = A && tab !== 'workout' ? clock(Date.now() - A.start) : '';
+  const live = A && !A.past;
+  document.querySelectorAll('[data-elapsed]').forEach(el => { el.textContent = live ? clock(Date.now() - A.start) : ''; });
+  $('#topTimer').textContent = A && tab !== 'workout' ? (live ? clock(Date.now() - A.start) : '📅') : '';
   const rest = $('#rest');
   if (A?.restEnd) {
     const left = A.restEnd - Date.now();
@@ -2265,6 +2441,7 @@ function workoutDetail(id) {
           <div class="small muted">${ex.sets.map((s, i) => `${i + 1}. ${e.type === 't' ? s.reps + ' s' : (s.kg ? fmt(s.kg) + ' kg × ' : '') + (e.type === 't' ? '' : s.reps + ' powt.')}`).join('<br>')}</div></div>`;
       }).join('')}
       <button class="btn primary block" data-action="repeat-workout" data-id="${w.id}">Powtórz ten trening</button>
+      <button class="btn block" data-action="workout-edit" data-id="${w.id}">✏️ Edytuj (serie, datę, czas)</button>
       <button class="btn block" data-action="save-template-from" data-id="${w.id}">Zapisz jako szablon</button>
       <button class="btn ghost danger block" data-action="workout-delete" data-id="${w.id}">Usuń trening</button>
     </div>`);
@@ -2878,7 +3055,12 @@ const actions = {
   'rest-add': el => { if (S.active?.restEnd) { S.active.restEnd += +el.dataset.sec * 1000; S.active.restTotal = Math.max(1, S.active.restTotal + +el.dataset.sec); save(); tick(); } },
   'rest-skip': () => stopRest(),
   'finish': () => finishWorkout(),
-  'cancel-workout': () => { if (confirm('Anulować trening? Niezapisane serie przepadną.')) { S.active = null; stopRest(); save(); render(); } },
+  'cancel-workout': () => {
+    const msg = S.active?.editId ? 'Odrzucić zmiany? Zapisany trening zostanie bez zmian.' : 'Anulować trening? Niezapisane serie przepadną.';
+    if (confirm(msg)) { S.active = null; stopRest(); save(); render(); }
+  },
+  'past-new': () => pastWorkoutForm(),
+  'workout-edit': el => editWorkout(el.dataset.id),
   'save-template-active': () => saveTemplate(S.active.name, S.active.exercises.map(e => e.exId)),
   'save-template-from': el => { const w = S.workouts.find(x => x.id === el.dataset.id); if (w) saveTemplate(w.name, w.exercises.map(e => e.exId)); },
 
@@ -2948,6 +3130,8 @@ const actions = {
 };
 
 document.addEventListener('click', e => {
+  const wm = e.target.closest('[data-weekmap] [data-muscle]');
+  if (wm) { weekMuscleDetail(wm.dataset.muscle); return; }
   const lv = e.target.closest('.view .bodymap.leveled [data-muscle]');
   if (lv) { muscleDetail(lv.dataset.muscle); return; }
   const m = e.target.closest('.bodymap.interactive [data-muscle]');
@@ -2965,6 +3149,9 @@ document.addEventListener('input', e => {
     if (s) { s[t.dataset.f] = t.value.replace(',', '.'); save(); }
   } else if (t.dataset.bind === 'wk-name' && S.active) {
     S.active.name = t.value; save();
+  } else if (t.dataset.bind === 'past-dur' && S.active) {
+    const v = Math.round(num(t.value));
+    if (v > 0) { S.active.durationMin = Math.min(600, v); save(); }
   } else if (t.dataset.bind === 'lib-q') {
     ui.libQuery = t.value;
     refreshLibraryList();
@@ -2975,6 +3162,13 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.bind === 'prog-ex') { ui.progEx = t.value; ui.progMetric = null; render(); }
+  else if ((t.dataset.bind === 'past-date' || t.dataset.bind === 'past-time') && S.active?.past) {
+    const row = t.closest('.past-row');
+    const ts = parseLocal(row.querySelector('[data-bind="past-date"]').value, row.querySelector('[data-bind="past-time"]').value);
+    if (!Number.isFinite(ts)) return;
+    if (ts > Date.now()) { toast('Data treningu nie może być w przyszłości'); t.value = t.dataset.bind === 'past-date' ? dayKey(S.active.start) : hhmm(S.active.start); return; }
+    S.active.start = ts; save(); render();
+  }
   else if (t.dataset.set) {
     setSetting(t);
     if (t.dataset.set === 'reminders.enabled' && t.checked && 'Notification' in window && Notification.permission === 'default') {
@@ -3056,7 +3250,7 @@ window.addEventListener('beforeunload', flushSave);
 /* ---------- ekran nie gaśnie w trakcie treningu ---------- */
 let wakeLock = null;
 async function syncWakeLock() {
-  const want = !!S.active && S.settings.keepAwake !== false && !document.hidden;
+  const want = !!S.active && !S.active.past && S.settings.keepAwake !== false && !document.hidden;
   try {
     if (want && !wakeLock && 'wakeLock' in navigator) {
       wakeLock = await navigator.wakeLock.request('screen');

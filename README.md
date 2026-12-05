@@ -12,6 +12,7 @@ Aplikacja webowa (PWA) do zapisywania treningów siłowych i śledzenia postęp�
 - **Rangi sylwetki**: 🛋️ Kanapowiec → 🚶 Przeciętny człowiek → 🏃 Sprawny → 💪 Atleta → 🛡️ Spartanin → 🏛️ Grecki bóg → ⚡ Tytan z Olimpu. Wyższe rangi wymagają także harmonii (minimalny wynik najsłabszej partii) i oceny odpowiedniej liczby partii.
 - **Postęp**: liczba treningów w tygodniu, seria tygodni z rzędu, wykres szacowanego 1RM, maksymalnego ciężaru i objętości dla każdego ćwiczenia, rekordy (PR) wykrywane po treningu, historia, masa ciała i obwód pasa.
 - **Biblioteka ćwiczeń**: 55 ćwiczenia z mapą mięśni (przód i tył, główne i pomocnicze partie) oraz wskazówkami do techniki.
+- **Sporty – atlas pracy mięśni** (zakładka Ćwiczenia → Sporty): mapa ciała pokazuje, jak mocno pracuje każda partia w czterech stopniach (najmocniej, mocno, lekko, prawie nie). Dostępne są: żeglarstwo ILCA 4, 6 i 7 przy czterech siłach wiatru, wingfoil w czterech warunkach, bieganie (spokojnie, sprint, pod górę, z górki), pływanie (kraul, żabka), wspinaczka (połóg, przewieszenie), kolarstwo (na siodle, na stojąco), wioślarstwo, kajak i narciarstwo. Do każdego sportu jest opis, ćwiczenia na siłownię, tabela porównania wariantów oraz sekcja „Na czym to opieram” z oceną pewności i źródłami.
 - **Wyszukiwarka ćwiczeń** po nazwie, partii mięśniowej (także potocznie: „klata”, „pośladki”, „tył uda”, „nogi”) i sprzęcie. Nie trzeba wpisywać polskich znaków, a pasujące fragmenty są podświetlone. Można też filtrować, dotykając mięśnia na sylwetce lub wybierając go z listy. Ta sama wyszukiwarka działa przy dodawaniu ćwiczenia do treningu.
 - **Własne ćwiczenia**: nazwa, kategoria, rodzaj (ciężar, masa ciała, na czas), sprzęt, mięśnie główne i pomocnicze zaznaczane na sylwetce oraz opis. Można je edytować i usuwać, tworzyć prosto z treningu, gdy wyszukiwarka nic nie znajdzie, albo jako własną wersję ćwiczenia z biblioteki.
 - **Cytaty motywacyjne**: cytat dnia na ekranie startowym, inny po skończonym treningu i w każdym przypomnieniu.
@@ -61,6 +62,7 @@ js/body.js              mapa mięśni (SVG)
 js/charts.js            wykresy (canvas)
 js/calc.js              kalkulatory
 js/level.js             normy siłowe i ocena poziomu partii mięśniowych
+js/sports.js            atlas pracy mięśni w sportach
 sw.js                   service worker (offline + przypomnienia w tle)
 manifest.webmanifest    manifest PWA
 ```

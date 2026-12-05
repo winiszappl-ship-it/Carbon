@@ -1,8 +1,8 @@
 // Service worker: działanie offline + przypomnienia o treningu.
-const VERSION = 'carbon-v8';
+const VERSION = 'carbon-v9';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/styles.css',
-  'js/app.js', 'js/data.js', 'js/body.js', 'js/charts.js', 'js/calc.js', 'js/level.js',
+  'js/app.js', 'js/data.js', 'js/body.js', 'js/charts.js', 'js/calc.js', 'js/level.js', 'js/sports.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 const CONFIG_CACHE = 'carbon-config';

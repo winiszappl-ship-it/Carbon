@@ -389,3 +389,30 @@ table.t th { color: var(--text-3); font-size: 12px; font-weight: 600; border-top
 .past-dur .input { width: 100%; padding-right: 34px; }
 .past-dur span { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-size: 12px; color: var(--text-2); pointer-events: none; }
 [data-weekmap] .bodymap [data-muscle] { cursor: pointer; }
+
+/* sporty – atlas pracy mięśni */
+.seg.lib-mode { display: flex; width: 100%; }
+.seg.lib-mode button { flex: 1; min-height: 40px; font-size: 14px; }
+.sp-seg { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 6px; }
+.sp-b { min-height: 44px; padding: 4px 6px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font-size: 14px; line-height: 1.2; }
+.sp-b small { display: block; font-size: 11.5px; color: var(--text-3); }
+.sp-b.on { border-color: var(--accent); background: var(--accent-soft); }
+.sp-b.on small { color: #ffb39f; }
+.sp-q { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+[data-sportmap] .m { cursor: pointer; }
+.sp-pick { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); min-height: 42px; }
+.sp-scroll { overflow-x: auto; margin: 0 -4px; }
+.sp-t { border-collapse: collapse; width: 100%; font-size: 13px; }
+.sp-t th { font-size: 11.5px; font-weight: 600; color: var(--text-2); padding: 0 3px 6px; text-align: center; vertical-align: bottom; line-height: 1.2; }
+.sp-t th:first-child { text-align: left; }
+.sp-t td { padding: 4px 3px; border-top: 1px solid var(--line); white-space: nowrap; }
+.sp-t td:not(:first-child) { text-align: center; }
+.sp-t td .sp-q { width: 16px; height: 16px; border-radius: 4px; margin: 0; vertical-align: middle; }
+.sp-t td:first-child, .sp-t th:first-child { position: sticky; left: 0; background: var(--surface); z-index: 1; padding-right: 8px; }
+.sp-t tr.cur td { background: var(--surface-2); }
+.sp-t th.cur { color: var(--accent); }
+.sp-t .sp-sep { border-left: 1px solid var(--line); }
+.sp-conf { display: inline-block; font-size: 11px; padding: 0 7px; border-radius: 99px; margin-right: 6px; border: 1px solid; vertical-align: 1px; }
+.sp-conf.c3 { color: #5fd49a; border-color: #2f6b4f; } .sp-conf.c2 { color: #f0c35a; border-color: #6b5a2f; } .sp-conf.c1 { color: #ff8f7a; border-color: #6b3a2f; }
+.sp-src { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--text-2); }
+.sp-src a { color: #ffb39f; }

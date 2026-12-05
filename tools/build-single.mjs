@@ -12,7 +12,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = f => readFileSync(join(root, f), 'utf8');
 
 // Kolejność: najpierw moduły bez zależności, na końcu app.js.
-const MODULES = ['data', 'body', 'charts', 'calc', 'level', 'app'];
+const MODULES = ['data', 'body', 'charts', 'calc', 'level', 'sports', 'app'];
 
 /** Zamienia moduł ES na funkcję zwracającą jego eksporty (prosty bundler dla stylu tego projektu). */
 function wrap(name) {

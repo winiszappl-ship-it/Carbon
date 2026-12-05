@@ -2,6 +2,7 @@ import { MUSCLES, MUSCLE_ALIASES, CATEGORIES, EXERCISES, DEFAULT_TEMPLATES, QUOT
 import { bodyMap } from './body.js';
 import { lineChart, barChart } from './charts.js';
 import { toolsHTML, bindTools } from './calc.js';
+import { SPORTS, SPORT_EV, SPORT_LV, SPORT_RAMP, WINDS, CLASSES, ilcaLevels } from './sports.js';
 import { computeLevels, LEVELS, levelInfo, levelScore, TEST_EXERCISE, GOALS, goalTargets, goalProgress, valueForLevel, RANKS, rankChecks, computeRank } from './level.js';
 
 /* =========================================================================
@@ -152,7 +153,7 @@ function weekStreak() {
    UI: nawigacja, toast, arkusze
    ========================================================================= */
 let tab = 'start';
-const ui = { libCat: 'Wszystkie', libMuscle: null, libQuery: '', progEx: null, progMetric: null, quote: null };
+const ui = { libMode: 'ex', sp: { a: 'ilca', v: 0, c: 1, w: 2, sel: null }, libCat: 'Wszystkie', libMuscle: null, libQuery: '', progEx: null, progMetric: null, quote: null };
 const TITLES = { start: 'Carbon', workout: 'Trening', body: 'Twoja forma', progress: 'Postęp', library: 'Ćwiczenia', tools: 'Kalkulatory', settings: 'Ustawienia' };
 
 const tabStack = [];          // poprzednie zakładki (do przycisku wstecz)
@@ -920,8 +921,14 @@ function refreshLibraryList() {
   $('#libList').innerHTML = libraryListHTML();
   $('#libCount').textContent = countLabel(libraryItems().length);
 }
+const libModeSeg = () => `<div class="seg lib-mode">
+  <button class="${ui.libMode === 'ex' ? 'on' : ''}" data-action="lib-mode" data-v="ex">🏋️ Siłownia</button>
+  <button class="${ui.libMode === 'sport' ? 'on' : ''}" data-action="lib-mode" data-v="sport">🏄 Sporty</button></div>`;
+
 function viewLibrary() {
+  if (ui.libMode === 'sport') return viewSports();
   return `<div class="view">
+    ${libModeSeg()}
     <input class="input" type="search" placeholder="Szukaj po nazwie lub mięśniu, np. biceps, pośladki…" data-bind="lib-q" value="${esc(ui.libQuery)}" autocomplete="off" enterkeyhint="search">
     <div class="chips">${['Wszystkie', ...CATEGORIES, 'Własne'].map(c => `<button class="chip${c === ui.libCat ? ' on' : ''}" data-action="lib-cat" data-cat="${c}">${c}${c === 'Własne' && S.custom.length ? ` (${S.custom.length})` : ''}</button>`).join('')}</div>
     <div class="card">
@@ -932,6 +939,88 @@ function viewLibrary() {
     <div class="row"><h3 class="grow" id="libCount">${countLabel(libraryItems().length)}</h3><button class="btn sm primary" data-action="custom-new">${ICON.plus} Własne ćwiczenie</button></div>
     <div class="card flat"><div class="list" id="libList">${libraryListHTML()}</div></div>
   </div>`;
+}
+
+/* ---------- sporty: praca mięśni w różnych aktywnościach ---------- */
+function sportCurrent() {
+  const st = ui.sp;
+  if (st.a === 'ilca') {
+    const W = WINDS[st.w], C = CLASSES[st.c];
+    return { title: `${C.name} · ${W.name}`, sub: `${W.kn} · żagiel ${C.sail} · ${C.kg}`, desc: W.desc, note: C.note, m: ilcaLevels(st.c, st.w), gym: W.gym };
+  }
+  const V = SPORTS.find(a => a.id === st.a).v[st.v];
+  return { title: V.name, sub: V.sub, desc: V.desc, m: V.m, gym: V.gym };
+}
+const spSq = l => `<i class="sp-q" style="background:${SPORT_RAMP[l]}"></i>`;
+
+function viewSports() {
+  const st = ui.sp, cur = sportCurrent();
+  const btn = (act, i, on, t, s) => `<button class="sp-b${on ? ' on' : ''}" data-action="${act}" data-i="${i}">${esc(t)}${s ? `<small>${esc(s)}</small>` : ''}</button>`;
+  let ctl = '';
+  if (st.a === 'ilca') {
+    ctl = `<div><div class="tiny" style="margin-bottom:6px">Klasa</div><div class="sp-seg">${CLASSES.map((c, i) => btn('sp-c', i, i === st.c, c.name, c.sail)).join('')}</div></div>
+      <div><div class="tiny" style="margin-bottom:6px">Siła wiatru</div><div class="sp-seg">${WINDS.map((w, i) => btn('sp-w', i, i === st.w, w.btn, w.kn.replace(' węzłów', ' kn').replace('powyżej ', '> '))).join('')}</div></div>`;
+  } else {
+    const vs = SPORTS.find(a => a.id === st.a).v;
+    if (vs.length > 1) ctl = `<div class="sp-seg">${vs.map((v, i) => btn('sp-v', i, i === st.v, v.short)).join('')}</div>`;
+  }
+  const colors = Object.fromEntries(MUSCLE_ORDER.map(k => [k, SPORT_RAMP[cur.m[k] || 0]]));
+  const groups = [3, 2, 1].map(l => {
+    const ms = MUSCLE_ORDER.filter(k => (cur.m[k] || 0) === l);
+    return ms.length ? `<div><div class="tiny" style="margin-bottom:6px">${spSq(l)}${SPORT_LV[l]}</div><div class="chips wrap">${ms.map(k => `<button class="chip${k === st.sel ? ' on' : ''}" data-action="sp-m" data-m="${k}">${esc(MUSCLES[k])}</button>`).join('')}</div></div>` : '';
+  }).join('');
+  return `<div class="view">
+    ${libModeSeg()}
+    <div class="chips">${SPORTS.map(a => `<button class="chip${a.id === st.a ? ' on' : ''}" data-action="sp-a" data-a="${a.id}">${esc(a.name)}</button>`).join('')}</div>
+    ${ctl ? `<div class="stack">${ctl}</div>` : ''}
+    <div class="card">
+      <div data-sportmap>${bodyMap([], [], { colors })}</div>
+      <div class="lvl-legend">${[3, 2, 1, 0].map(l => `<span>${spSq(l)}${SPORT_LV[l]}</span>`).join('')}</div>
+      <div class="sp-pick small">${st.sel ? `<b>${esc(MUSCLES[st.sel])}</b>: ${SPORT_LV[cur.m[st.sel] || 0].toLowerCase()}` : '<span class="muted">Dotknij mięśnia na sylwetce, żeby zobaczyć jego poziom.</span>'}</div>
+    </div>
+    <div class="card stack">
+      <div><h2 style="margin:0">${esc(cur.title)}</h2><div class="small muted" style="margin-top:4px">${esc(cur.sub)}</div></div>
+      <div>${esc(cur.desc)}</div>
+      ${cur.note ? `<div class="small muted">${esc(cur.note)}</div>` : ''}
+      ${groups}
+      <div class="small" style="border-top:1px solid var(--line);padding-top:12px"><b>Na siłowni:</b> <span class="muted">${esc(cur.gym)}</span></div>
+    </div>
+    ${sportTable()}
+    ${sportEvidence()}
+    <div class="tiny" style="padding:0 4px"><b>Jak czytać poziomy:</b> „najmocniej” – główny napęd ruchu, męczy się pierwszy; „mocno” – wyraźnie pomaga; „lekko” – stabilizuje lub pracuje okazjonalnie; szary – praktycznie nie pracuje. To przybliżone oszacowanie, nie pomiar. Kilku ważnych mięśni nie ma na modelu (np. piszczelowy przedni, zginacze biodra, stożek rotatorów) – są opisane w tekście.</div>
+  </div>`;
+}
+
+after.library = () => {
+  const on = document.querySelector('.view [data-action="sp-a"].on');
+  if (on) { const row = on.parentElement; row.scrollLeft = on.offsetLeft - row.offsetLeft - (row.clientWidth - on.offsetWidth) / 2; }
+};
+
+function sportTable() {
+  const st = ui.sp;
+  let cols, curI, title, top = '';
+  const sep = i => st.a === 'ilca' && i % 4 === 0 && i ? ' class="sp-sep"' : '';
+  if (st.a === 'ilca') {
+    cols = CLASSES.flatMap((c, ci) => WINDS.map((w, wi) => ({ h: w.short, m: ilcaLevels(ci, wi) })));
+    curI = st.c * 4 + st.w; title = 'Porównanie: ILCA 4, 6 i 7 przy czterech siłach wiatru';
+    top = `<tr><th></th>${CLASSES.map((c, i) => `<th colspan="4" class="sp-sep${i === st.c ? ' cur' : ''}">${c.name}</th>`).join('')}</tr>`;
+  } else {
+    const vs = SPORTS.find(a => a.id === st.a).v;
+    if (vs.length < 2) return '';
+    cols = vs.map(v => ({ h: esc(v.short), m: v.m })); curI = st.v; title = 'Porównanie wariantów';
+  }
+  return `<div class="card"><h3 style="margin-bottom:10px">${title}</h3><div class="sp-scroll"><table class="sp-t">
+    <thead>${top}<tr><th>Mięsień</th>${cols.map((c, i) => `<th${i === curI ? ' style="color:var(--accent)"' : ''}${sep(i)}>${c.h}</th>`).join('')}</tr></thead>
+    <tbody>${MUSCLE_ORDER.map(k => `<tr${k === st.sel ? ' class="cur"' : ''}><td>${esc(MUSCLES[k])}</td>${cols.map((c, i) => `<td${sep(i)} title="${SPORT_LV[c.m[k] || 0]}">${spSq(c.m[k] || 0)}</td>`).join('')}</tr>`).join('')}</tbody>
+  </table></div></div>`;
+}
+
+function sportEvidence() {
+  const e = SPORT_EV[ui.sp.a];
+  const CL = ['', 'niepewne', 'dość pewne', 'pewne'];
+  return `<div class="card stack"><h3>Na czym to opieram</h3>
+    ${e.t.map(([h, c, t]) => `<div class="small"><span class="sp-conf c${c}">${CL[c]}</span><b>${esc(h)}.</b> <span class="muted">${esc(t)}</span></div>`).join('')}
+    ${e.src.length ? `<div class="tiny">Źródła:</div><ul class="sp-src">${e.src.map(([t, u]) => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a></li>`).join('')}</ul>` : ''}</div>`;
 }
 
 function exerciseInfo(id) {
@@ -1534,6 +1623,12 @@ const actions = {
   'rank-info': () => rankInfo(),
   'goal-edit': () => goalEditor(),
   'lib-cat': el => { ui.libCat = el.dataset.cat; render(); },
+  'lib-mode': el => { if (ui.libMode !== el.dataset.v) { ui.libMode = el.dataset.v; render(); window.scrollTo({ top: 0 }); } },
+  'sp-a': el => { if (ui.sp.a !== el.dataset.a) { ui.sp.a = el.dataset.a; ui.sp.v = 0; render(); } },
+  'sp-c': el => { ui.sp.c = +el.dataset.i; render(); },
+  'sp-w': el => { ui.sp.w = +el.dataset.i; render(); },
+  'sp-v': el => { ui.sp.v = +el.dataset.i; render(); },
+  'sp-m': el => { ui.sp.sel = ui.sp.sel === el.dataset.m ? null : el.dataset.m; render(); },
   'lib-muscle': el => { ui.libMuscle = el.dataset.m || null; if (el.dataset.clear) ui.libQuery = ''; render(); },
   'custom-new': el => customExerciseForm({ name: el.dataset.name || '', muscle: ui.libMuscle }),
   'custom-edit': el => customExerciseForm({ edit: exById(el.dataset.id) }),
@@ -1577,6 +1672,8 @@ const actions = {
 };
 
 document.addEventListener('click', e => {
+  const sm = e.target.closest('[data-sportmap] [data-muscle]');
+  if (sm) { ui.sp.sel = ui.sp.sel === sm.dataset.muscle ? null : sm.dataset.muscle; render(); return; }
   const wm = e.target.closest('[data-weekmap] [data-muscle]');
   if (wm) { weekMuscleDetail(wm.dataset.muscle); return; }
   const lv = e.target.closest('.view .bodymap.leveled [data-muscle]');

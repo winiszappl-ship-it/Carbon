@@ -2029,7 +2029,7 @@ function viewStart() {
     </div>
     ${last ? `<div class="card flat"><div class="list"><button class="item" data-action="workout-detail" data-id="${last.id}">
       <div class="grow"><div class="tiny">Ostatni trening · ${fmtDate(last.start, { weekday: 'short', day: 'numeric', month: 'short' })}</div>
-      <div class="t">${esc(last.name)}</div><div class="small muted">${last.exercises.length} ${plural(last.exercises.length, 'ćwiczenie', 'ćwiczenia', 'ćwiczeń')} · ${fmtDur(last.end - last.start)} · ${fmt(workoutVolume(last) / 1000, 2)} t</div></div>
+      <div class="t">${last.sport ? sportIcon(last.sport) + ' ' : ''}${esc(last.name)}</div><div class="small muted">${workoutMeta(last)}</div></div>
       <span class="chev">${ICON.chev}</span></button></div></div>` : ''}
     ${!S.settings.reminders.enabled ? `<button class="card row" style="text-align:left;width:100%;color:inherit" data-action="tab" data-tab="settings"><div style="font-size:26px">🔔</div><div class="grow"><b>Włącz przypomnienia</b><div class="small muted">Wybierz dni i godzinę – przypomnimy Ci o treningu.</div></div><span class="chev">${ICON.chev}</span></button>` : ''}
   </div>`;
@@ -2062,6 +2062,18 @@ function weeklyMuscleSets(now = Date.now()) {
     (e.p || []).forEach(m => add(m, 1));
     (e.s || []).filter(m => !(e.p || []).includes(m)).forEach(m => add(m, 0.5));
   }));
+  // sporty: 20 min pracy „najmocniej” ≈ 1 seria, „mocno” ≈ ½, „lekko” ≈ ¼
+  S.workouts.filter(w => w.sport && w.start >= from && w.start <= now + DAY).forEach(w => {
+    const lv = sportCurrent(w.sport).m, min = Math.round((w.end - w.start) / 60000);
+    for (const [m, l] of Object.entries(lv)) {
+      if (!out[m] || !l) continue;
+      const eq = (min / 20) * [0, 0.25, 0.5, 1][l];
+      out[m].sets += eq;
+      const key = 'sport:' + sportLabel(w.sport);
+      const x = out[m].ex[key] || (out[m].ex[key] = { name: `${sportIcon(w.sport)} ${sportLabel(w.sport)}`, sets: 0, min: 0, sport: true, role: SPORT_LV[l].toLowerCase() });
+      x.sets += eq; x.min += min;
+    }
+  });
   return out;
 }
 
@@ -2080,7 +2092,7 @@ function weekMuscleCard() {
     <div data-weekmap>${bodyMap([], [], { colors })}</div>
     <div class="lvl-legend"><span><i style="background:${UNTRAINED}"></i>Nie ćwiczone</span>${WEEK_ZONES.map(z => `<span><i style="background:${z.color}"></i>${z.name}</span>`).join('')}</div>
     ${summary}
-    <div class="tiny" style="margin-top:6px;text-align:center">Dotknij partii, żeby zobaczyć serie i ćwiczenia.</div>
+    <div class="tiny" style="margin-top:6px;text-align:center">Dotknij partii, żeby zobaczyć serie i ćwiczenia. Treningi sportowe liczą się jako ekwiwalent serii.</div>
   </div>`;
 }
 
@@ -2099,9 +2111,11 @@ function weekMuscleDetail(m) {
       <div class="row" style="align-items:flex-end"><div class="score-big">${fmt(r.sets)}<span class="muted" style="font-size:18px"> ${plural(Math.round(r.sets), 'seria', 'serie', 'serii')}</span></div>
         <div class="grow" style="text-align:right">${z ? `<span class="badge" style="color:${z.color}">● ${z.name}</span>` : '<span class="badge">Nie ćwiczone</span>'}</div></div>
       <div class="mbar" style="height:8px"><i style="width:${Math.min(100, r.sets / 25 * 100)}%;background:${z?.color || UNTRAINED}"></i><b class="tgt" style="left:40%"></b><b class="tgt" style="left:80%"></b></div>
-      <div class="tiny">Zalecane: 10–20 serii tygodniowo na partię (znaczniki na pasku). Seria ćwiczenia pomocniczego liczy się jako ½.</div>
+      <div class="tiny">Zalecane: 10–20 serii tygodniowo na partię (znaczniki na pasku). Seria ćwiczenia pomocniczego liczy się jako ½. Sport liczy się jako ekwiwalent: 20 min pracy „najmocniej” ≈ 1 seria, „mocno” ≈ ½, „lekko” ≈ ¼.</div>
       <div class="small">${advice}</div>
-      ${list.length ? `<div class="card flat"><div class="list">${list.map(x => `<div class="item"><div class="grow"><div class="t">${esc(x.name)}</div><div class="small muted">mięśnie ${x.role}</div></div><b class="num">${x.sets} ${plural(x.sets, 'seria', 'serie', 'serii')}</b></div>`).join('')}</div></div>` : ''}
+      ${list.length ? `<div class="card flat"><div class="list">${list.map(x => x.sport
+        ? `<div class="item"><div class="grow"><div class="t">${esc(x.name)}</div><div class="small muted">sport · pracuje: ${esc(x.role)} · ${x.min} min</div></div><b class="num">≈ ${fmt(x.sets)} ${plural(Math.round(x.sets), 'seria', 'serie', 'serii')}</b></div>`
+        : `<div class="item"><div class="grow"><div class="t">${esc(x.name)}</div><div class="small muted">mięśnie ${x.role}</div></div><b class="num">${x.sets} ${plural(x.sets, 'seria', 'serie', 'serii')}</b></div>`).join('')}</div></div>` : ''}
       ${S.active ? `<button class="btn primary block" data-action="add-to-active" data-id="${t.id}">${ICON.plus} Dodaj ${esc(t.name)} do treningu</button>`
         : `<button class="btn primary block" data-action="start-with" data-id="${t.id}">Zacznij trening: ${esc(t.name)}</button>`}
     </div>`);
@@ -2114,7 +2128,7 @@ const parseLocal = (date, time) => { const t = new Date(`${date}T${time || '12:0
 function pastWorkoutForm(presetDate) {
   if (S.active) { toast('Najpierw zakończ albo anuluj trwający trening'); return go('workout'); }
   const tpls = [...S.templates, ...DEFAULT_TEMPLATES];
-  const recent = sorted().reverse().slice(0, 5);
+  const recent = sorted().filter(w => !w.sport).reverse().slice(0, 5);
   const yesterday = dayKey(Date.now() - DAY);
   openSheet(`${sheetHead('Wcześniejszy trening')}
     <form class="stack" data-past-form>
@@ -2152,6 +2166,7 @@ function pastWorkoutForm(presetDate) {
 function editWorkout(id) {
   const w = S.workouts.find(x => x.id === id);
   if (!w) return;
+  if (w.sport) { closeSheet(true); return sportWorkoutForm({ editId: id }); }
   if (S.active) { closeSheet(); toast('Najpierw zakończ albo anuluj trwający trening'); return go('workout'); }
   S.active = {
     id: w.id, editId: w.id, past: true, name: w.name, start: w.start,
@@ -2172,10 +2187,10 @@ function viewWorkout() {
 
 function viewWorkoutHome() {
   const tpls = [...S.templates, ...DEFAULT_TEMPLATES];
-  const recent = sorted().reverse().slice(0, 3);
+  const recent = sorted().filter(w => !w.sport).reverse().slice(0, 3);
   return `<div class="view">
     <button class="btn primary big block" data-action="start-empty">${ICON.plus} Pusty trening</button>
-    <button class="btn block" data-action="past-new">📅 Dodaj wcześniejszy trening</button>
+    <div class="grid2"><button class="btn" data-action="past-new">📅 Wcześniejszy trening</button><button class="btn" data-action="sport-new">🏄 Trening sportowy</button></div>
     <div class="card flat">
       <div class="card-h" style="padding:16px 16px 0"><h3>Szablony</h3><span class="tiny">Zapisz własny po skończonym treningu</span></div>
       <div class="list">${tpls.map(t => `
@@ -2565,8 +2580,8 @@ function viewProgress() {
       <div class="card-h" style="padding:16px 16px 0"><h3>Historia treningów</h3></div>
       <div class="list">${sorted().reverse().map(w => `
         <button class="item" data-action="workout-detail" data-id="${w.id}">
-          <div class="grow"><div class="t">${esc(w.name)}</div>
-          <div class="small muted">${fmtDate(w.start, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} · ${fmtDur(w.end - w.start)} · ${fmt(workoutVolume(w) / 1000, 2)} t</div></div>
+          <div class="grow"><div class="t">${w.sport ? sportIcon(w.sport) + ' ' : ''}${esc(w.name)}</div>
+          <div class="small muted">${fmtDate(w.start, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })} · ${w.sport ? `${fmtDur(w.end - w.start)}${w.name !== sportLabel(w.sport) ? ' · ' + esc(sportLabel(w.sport)) : ''}` : `${fmtDur(w.end - w.start)} · ${fmt(workoutVolume(w) / 1000, 2)} t`}</div></div>
           <span class="chev">${ICON.chev}</span></button>`).join('') || '<div class="empty">Brak zapisanych treningów</div>'}</div>
     </div>
   </div>`;
@@ -2602,6 +2617,7 @@ after.progress = () => {
 function workoutDetail(id) {
   const w = S.workouts.find(x => x.id === id);
   if (!w) return;
+  if (w.sport) return sportWorkoutDetail(w);
   openSheet(`${sheetHead(esc(w.name))}
     <div class="stack">
       <div class="small muted">${fmtDate(w.start, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, ${new Date(w.start).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}</div>
@@ -2665,14 +2681,110 @@ function viewLibrary() {
 }
 
 /* ---------- sporty: praca mięśni w różnych aktywnościach ---------- */
-function sportCurrent() {
-  const st = ui.sp;
+const SPORT_ICON = { ilca: '⛵', wingfoil: '🪁', bieganie: '🏃', plywanie: '🏊', wspinaczka: '🧗', kolarstwo: '🚴', wioslarstwo: '🚣', kajak: '🛶', narty: '⛷️' };
+/** Krótka nazwa sesji sportowej, np. „ILCA 7 · Mocny wiatr” albo „Bieganie · Sprint”. */
+function sportLabel(sp) {
+  const A = SPORTS.find(a => a.id === sp.a);
+  if (!A) return 'Sport';
+  if (sp.a === 'ilca') return `${CLASSES[sp.c]?.name || 'ILCA'} · ${WINDS[sp.w]?.name || ''}`;
+  const V = A.v[sp.v] || A.v[0];
+  return A.v.length > 1 ? `${A.name} · ${V.short}` : A.name;
+}
+const sportIcon = sp => SPORT_ICON[sp?.a] || '🏅';
+/** Opis treningu na listach: sport albo liczba ćwiczeń. */
+const workoutMeta = w => w.sport ? `${w.name !== sportLabel(w.sport) ? esc(sportLabel(w.sport)) + ' · ' : ''}${fmtDur(w.end - w.start)}`
+  : `${w.exercises.length} ${plural(w.exercises.length, 'ćwiczenie', 'ćwiczenia', 'ćwiczeń')} · ${fmtDur(w.end - w.start)} · ${fmt(workoutVolume(w) / 1000, 2)} t`;
+
+function sportCurrent(st = ui.sp) {
+  if (!SPORTS.some(a => a.id === st.a)) st = { a: 'bieganie', v: 0 };
   if (st.a === 'ilca') {
     const W = WINDS[st.w], C = CLASSES[st.c];
     return { title: `${C.name} · ${W.name}`, sub: `${W.kn} · żagiel ${C.sail} · ${C.kg}`, desc: W.desc, note: C.note, m: ilcaLevels(st.c, st.w), gym: W.gym };
   }
-  const V = SPORTS.find(a => a.id === st.a).v[st.v];
+  const V = SPORTS.find(a => a.id === st.a).v[st.v] || SPORTS.find(a => a.id === st.a).v[0];
   return { title: V.name, sub: V.sub, desc: V.desc, m: V.m, gym: V.gym };
+}
+
+/* ---------- trening sportowy (zapis sesji) ---------- */
+function sportFields(sp) {
+  const A = SPORTS.find(a => a.id === sp.a);
+  const opt = (arr, cur, lab) => arr.map((x, i) => `<option value="${i}"${i === cur ? ' selected' : ''}>${esc(lab(x))}</option>`).join('');
+  if (sp.a === 'ilca') return `<div class="grid2">
+    <label class="field"><span>Klasa</span><select class="input" name="c">${opt(CLASSES, sp.c, c => `${c.name} (${c.sail})`)}</select></label>
+    <label class="field"><span>Wiatr</span><select class="input" name="w">${opt(WINDS, sp.w, w => `${w.btn} (${w.kn.replace(' węzłów', ' kn').replace('powyżej ', '> ')})`)}</select></label></div>`;
+  return A.v.length > 1 ? `<label class="field"><span>Wariant</span><select class="input" name="v">${opt(A.v, sp.v, v => v.name)}</select></label>` : '';
+}
+function sportPreview(sp) {
+  const cur = sportCurrent(sp);
+  const top = MUSCLE_ORDER.filter(k => cur.m[k] === 3).map(k => MUSCLES[k]);
+  return `<div class="row" style="align-items:center"><div style="width:92px;flex:none">${bodyMap([], [], { colors: Object.fromEntries(MUSCLE_ORDER.map(k => [k, SPORT_RAMP[cur.m[k] || 0]])) })}</div>
+    <div class="small muted grow"><b style="color:var(--text)">${esc(cur.title)}</b><br>Najmocniej: ${esc(top.join(', ') || '—')}</div></div>`;
+}
+
+/** Formularz zapisu sesji sportowej (nowej albo edytowanej). */
+function sportWorkoutForm({ sp = null, editId = null } = {}) {
+  const w = editId ? S.workouts.find(x => x.id === editId) : null;
+  const st = { a: 'bieganie', v: 0, c: 1, w: 2, ...(w?.sport || sp || {}) };
+  const dur0 = w ? Math.max(1, Math.round((w.end - w.start) / 60000)) : 60;
+  const start0 = w ? w.start : Date.now() - dur0 * 60000;
+  openSheet(`${sheetHead(editId ? 'Edytuj trening sportowy' : 'Trening sportowy')}
+    <form class="stack" data-sport-form>
+      <label class="field"><span>Sport</span><select class="input" name="a">${SPORTS.map(a => `<option value="${a.id}"${a.id === st.a ? ' selected' : ''}>${SPORT_ICON[a.id] || ''} ${esc(a.name)}</option>`).join('')}</select></label>
+      <div data-sport-fields>${sportFields(st)}</div>
+      <div class="card" data-sport-preview style="padding:10px">${sportPreview(st)}</div>
+      <div class="grid2">
+        <label class="field"><span>Data</span><input class="input" type="date" name="date" required max="${dayKey()}" value="${dayKey(start0)}"></label>
+        <label class="field"><span>Godzina startu</span><input class="input" type="time" name="time" required value="${hhmm(start0)}"></label>
+      </div>
+      <label class="field"><span>Czas trwania (min)</span><input class="input" type="number" inputmode="numeric" name="dur" min="1" max="900" value="${dur0}" required></label>
+      <label class="field"><span>Nazwa (opcjonalnie)</span><input class="input" name="name" value="${esc(w && w.name !== sportLabel(w.sport) ? w.name : '')}" placeholder="np. Regaty, trening na Zatoce…" autocomplete="off"></label>
+      <label class="field"><span>Notatka (opcjonalnie)</span><textarea class="input" name="note" placeholder="np. 3 wyścigi, fala 1 m, mocne szkwały">${esc(w?.note || '')}</textarea></label>
+      <div class="tiny">Na mapie „Mięśnie w tym tygodniu” sport liczy się jako ekwiwalent serii: 20 minut pracy „najmocniej” ≈ 1 seria, „mocno” ≈ ½, „lekko” ≈ ¼.</div>
+      <button class="btn primary block" type="submit">${editId ? 'Zapisz zmiany' : 'Zapisz trening'}</button>
+    </form>`, sh => {
+    const form = sh.querySelector('form'), f = form.elements;   // f.name – pole, a nie nazwa formularza
+    const read = () => ({ a: f.a.value, v: +(f.v?.value || 0), c: +(f.c?.value ?? 1), w: +(f.w?.value ?? 2) });
+    form.addEventListener('change', e => {
+      if (e.target.name === 'a') { const cur = read(); sh.querySelector('[data-sport-fields]').innerHTML = sportFields({ ...st, ...cur, v: 0 }); }
+      if (['a', 'v', 'c', 'w'].includes(e.target.name)) sh.querySelector('[data-sport-preview]').innerHTML = sportPreview(read());
+    });
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      const start = parseLocal(f.date.value, f.time.value);
+      if (!Number.isFinite(start)) return toast('Podaj poprawną datę');
+      if (start > Date.now()) return toast('Start treningu nie może być w przyszłości');
+      const dur = Math.min(900, Math.max(1, Math.round(num(f.dur.value) || 60)));
+      const sport = read();
+      if (sport.a !== 'ilca') { delete sport.c; delete sport.w; }
+      const item = { id: editId || uid(), name: f.name.value.trim() || sportLabel(sport), start, end: start + dur * 60000, exercises: [], sport, note: f.note.value.trim() };
+      if (editId) S.workouts = S.workouts.filter(x => x.id !== editId);
+      S.workouts.push(item);
+      save(); flushSave(); askPersistentStorage();
+      closeSheet(true);
+      go('start');
+      toast(editId ? 'Zmiany zapisane ✔' : `${sportIcon(sport)} Trening zapisany ✔`);
+    });
+  });
+}
+
+function sportWorkoutDetail(w) {
+  const cur = sportCurrent(w.sport);
+  const colors = Object.fromEntries(MUSCLE_ORDER.map(k => [k, SPORT_RAMP[cur.m[k] || 0]]));
+  const groups = [3, 2, 1].map(l => {
+    const ms = MUSCLE_ORDER.filter(k => (cur.m[k] || 0) === l);
+    return ms.length ? `<div class="small"><span class="tiny">${spSq(l)}${SPORT_LV[l]}:</span> ${ms.map(k => esc(MUSCLES[k])).join(', ')}</div>` : '';
+  }).join('');
+  openSheet(`${sheetHead(`${sportIcon(w.sport)} ${esc(w.name)}`)}
+    <div class="stack">
+      <div class="small muted">${fmtDate(w.start, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, ${hhmm(w.start)}</div>
+      <div class="kv"><div><div class="v">${fmtDur(w.end - w.start)}</div><div class="l">czas</div></div><div><div class="v" style="font-size:15px">${esc(sportLabel(w.sport))}</div><div class="l">sport</div></div></div>
+      ${w.note ? `<div class="card small">${esc(w.note)}</div>` : ''}
+      <div class="card">${bodyMap([], [], { colors })}<div class="lvl-legend">${[3, 2, 1, 0].map(l => `<span>${spSq(l)}${SPORT_LV[l]}</span>`).join('')}</div></div>
+      ${groups}
+      <button class="btn primary block" data-action="sport-repeat" data-id="${w.id}">Zapisz podobny trening</button>
+      <button class="btn block" data-action="workout-edit" data-id="${w.id}">✏️ Edytuj</button>
+      <button class="btn ghost danger block" data-action="workout-delete" data-id="${w.id}">Usuń trening</button>
+    </div>`);
 }
 const spSq = l => `<i class="sp-q" style="background:${SPORT_RAMP[l]}"></i>`;
 
@@ -2707,6 +2819,7 @@ function viewSports() {
       ${cur.note ? `<div class="small muted">${esc(cur.note)}</div>` : ''}
       ${groups}
       <div class="small" style="border-top:1px solid var(--line);padding-top:12px"><b>Na siłowni:</b> <span class="muted">${esc(cur.gym)}</span></div>
+      <button class="btn primary block" data-action="sport-log">${ICON.plus} Zapisz jako trening</button>
     </div>
     ${sportTable()}
     ${sportEvidence()}
@@ -3319,6 +3432,9 @@ const actions = {
     if (confirm(msg)) { S.active = null; stopRest(); save(); render(); }
   },
   'past-new': () => pastWorkoutForm(),
+  'sport-new': () => sportWorkoutForm(),
+  'sport-log': () => sportWorkoutForm({ sp: { ...ui.sp } }),
+  'sport-repeat': el => { const w = S.workouts.find(x => x.id === el.dataset.id); if (!w) return; closeSheet(true); sportWorkoutForm({ sp: { ...w.sport } }); },
   'workout-edit': el => editWorkout(el.dataset.id),
   'save-template-active': () => saveTemplate(S.active.name, S.active.exercises.map(e => e.exId)),
   'save-template-from': el => { const w = S.workouts.find(x => x.id === el.dataset.id); if (w) saveTemplate(w.name, w.exercises.map(e => e.exId)); },
